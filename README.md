@@ -72,7 +72,7 @@ This section has moved here: [https://facebook.github.io/create-react-app/docs/t
 ## SAML SSO
 
 SAML needs a server-side Service Provider, so `server/` contains a small Express app
-(`@node-saml/passport-saml`). CRA proxies `/api` and `/saml` to it (`"proxy"` in package.json).
+(`@node-saml/passport-saml`). The CRA dev server forwards `/api` and `/saml` to it via `src/setupProxy.js` (override the target with `SSO_SERVER_URL`).
 
 1. `cd server && npm install && cp .env.example .env` and fill in the IdP values
    (export them, e.g. `set -a; . ./.env; set +a`).
