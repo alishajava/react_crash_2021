@@ -10,7 +10,7 @@ const { createDevNac } = require('./dev-nac');
 const { idp, BASE, start } = require('./e2e-helper');
 
 const META = (extra = '') => `<?xml version="1.0"?>
-<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" entityID="https://idp.pharos.example/idp">
+<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" entityID="https://idp.vendor.example/idp">
  <md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
   <md:KeyDescriptor use="signing"><ds:KeyInfo><ds:X509Data><ds:X509Certificate>
    AAAA
@@ -18,16 +18,16 @@ const META = (extra = '') => `<?xml version="1.0"?>
   <md:KeyDescriptor use="encryption"><ds:KeyInfo><ds:X509Data><ds:X509Certificate>ENCR</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor>
   <md:KeyDescriptor><ds:KeyInfo><ds:X509Data><ds:X509Certificate>CCCC</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor>
   <md:NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</md:NameIDFormat>
-  <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://idp.pharos.example/post"/>
+  <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://idp.vendor.example/post"/>
   ${extra}
-  <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.pharos.example/redirect"/>
+  <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.vendor.example/redirect"/>
  </md:IDPSSODescriptor>
 </md:EntityDescriptor>`;
 
 test('IdP metadata: entityID, redirect preferred, signing certs only (rollover keeps both)', () => {
   const m = parseIdpMetadata(META());
-  assert.strictEqual(m.entityId, 'https://idp.pharos.example/idp');
-  assert.strictEqual(m.entryPoint, 'https://idp.pharos.example/redirect');
+  assert.strictEqual(m.entityId, 'https://idp.vendor.example/idp');
+  assert.strictEqual(m.entryPoint, 'https://idp.vendor.example/redirect');
   assert.strictEqual(m.binding, 'redirect');
   assert.deepStrictEqual(m.certs, ['AAAABBBB', 'CCCC']);
   assert.match(m.nameIdFormats[0], /emailAddress/);
@@ -43,7 +43,7 @@ test('app: SAML_IDP_METADATA_FILE fills entry point and cert; explicit env wins'
   const file = path.join(dir, 'idp.xml');
   fs.writeFileSync(file, '﻿' + META());
   const app = createApp({ SESSION_SECRET: 's', APP_URL: BASE, SAML_IDP_METADATA_FILE: file });
-  assert.strictEqual(app.locals.summary.idpEntryPoint, 'https://idp.pharos.example/redirect');
+  assert.strictEqual(app.locals.summary.idpEntryPoint, 'https://idp.vendor.example/redirect');
   const app2 = createApp({ SESSION_SECRET: 's', APP_URL: BASE, SAML_IDP_METADATA_FILE: file, SAML_ENTRY_POINT: 'https://other/sso' });
   assert.strictEqual(app2.locals.summary.idpEntryPoint, 'https://other/sso');
   assert.throws(() => createApp({ SESSION_SECRET: 's', SAML_IDP_METADATA_FILE: path.join(dir, 'nope.xml') }), /SAML_IDP_METADATA_FILE/);

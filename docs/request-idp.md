@@ -1,6 +1,6 @@
-# 파로스인포(SSO/IdP) 요청 체크리스트
+# IdP(SSO 제공 업체) 요청 체크리스트
 
-우리 쪽(SP)이 SAML 2.0 SSO를 붙이려면 아래 항목을 파로스인포에서 받아야 합니다.
+우리 쪽(SP)이 SAML 2.0 SSO를 붙이려면 아래 항목을 IdP 업체에서 받아야 합니다.
 받은 값이 `.env`의 어디로 들어가는지도 함께 적었습니다.
 
 ## 1. 우리가 먼저 전달할 것 (SP 정보)
@@ -14,7 +14,7 @@
 
 운영/개발 주소가 다르면 각각 알려 주세요.
 
-## 2. 파로스인포에서 받아야 할 것
+## 2. IdP 업체에서 받아야 할 것
 
 1. **IdP 메타데이터 XML** (가장 중요) → 파일로 저장 후 `SAML_IDP_METADATA_FILE=C:\sso\idp-metadata.xml`
    - 이 파일 하나로 로그인 URL, 서명 인증서, IdP Entity ID가 자동으로 채워집니다.
@@ -24,7 +24,7 @@
 4. **전달되는 Attribute 이름 목록** — 이메일, 표시 이름 등이 어떤 이름으로 오는지
    - 기본 인식: `email`, `mail`, `emailAddress`, 클레임 URI, `displayName`, `cn`, `name`
    - 다르면 `SAML_EMAIL_ATTR`, `SAML_NAME_ATTR` 로 지정
-   - 사번/부서/직급/그룹도 SAML로 주면 `SAML_ATTR_MAP` 으로 매핑 (지니안스 NAC 연동 전이라도 사용 가능)
+   - 사번/부서/직급/그룹도 SAML로 주면 `SAML_ATTR_MAP` 으로 매핑 (NAC 연동 전이라도 사용 가능)
 5. **요청 바인딩** — HTTP-Redirect 인지 HTTP-POST 인지 (`SAML_AUTHN_BINDING=post`)
 6. **서명 정책** — Assertion 서명 필수인지(우리 쪽은 Assertion 서명 필수로 검증), Response 서명, AuthnRequest 서명 요구 여부
 7. **Assertion 암호화** 사용 여부 (사용 시 우리 쪽 코드 추가 작업이 필요하므로 가능하면 TLS만 사용)

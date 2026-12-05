@@ -1,4 +1,4 @@
-// DEV-ONLY mock NAC (Genians / Cisco ISE look-alike) to try HR enrichment without the real product.
+// DEV-ONLY mock NAC (Cisco ISE look-alike and generic REST) to try HR enrichment without the real product.
 //   npm run dev-nac     then in .env:   NAC_API_URL=http://127.0.0.1:9060/api/users/{id}   (generic JSON)
 //                                  or:  NAC_PRESET=cisco-ise  NAC_BASE_URL=http://127.0.0.1:9060  NAC_API_USER=dev NAC_API_PASSWORD=dev
 const http = require('node:http');
