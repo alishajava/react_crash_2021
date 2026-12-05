@@ -129,11 +129,32 @@ function createApp(env = process.env) {
     return ticket;
   }
 
+  const refuse = (res, lines) => res.status(400).type('text/plain').send(lines.join('\n') + '\n');
+
   app.get('/saml/login', (req, res, next) => {
-    const rt = parseReturnTo(req.query.returnTo || req.query.next);
+    const wanted = req.query.returnTo; // strict: a bad returnTo is refused with an explanation
+    const rt = parseReturnTo(wanted || req.query.next); // legacy "next": bad values quietly become "/"
+    if (wanted && !rt) {
+      return refuse(res, [
+        'Login refused: returnTo is not allowed.',
+        'Use a path on this server (e.g. /) or a full URL whose origin is listed in ALLOWED_RETURN_ORIGINS in server/.env,',
+        'then restart the SSO server.',
+        `Allowed origins right now: ${[...allowedOrigins].join(', ') || '(none)'}`,
+      ]);
+    }
+    const wantsTicket = req.query.mode === 'ticket';
+    if (wantsTicket && !clientSecret) {
+      return refuse(res, [
+        'Login refused: ticket login (mode=ticket) is disabled on this SSO server.',
+        'Set SSO_CLIENT_SECRET in server/.env (same value as the JSP/Nexacro app) and restart the SSO server.',
+      ]);
+    }
+    if (wantsTicket && !(rt && rt.origin)) {
+      return refuse(res, ['Login refused: mode=ticket needs returnTo to be a full URL on an allowed origin.']);
+    }
     req.session.returnTo = rt ? rt.url : '/';
     // mode=ticket: for server-side apps (JSP, Nexacro server). They get ?ticket=... and verify it server-to-server.
-    req.session.ticketMode = Boolean(rt && rt.origin && req.query.mode === 'ticket' && clientSecret);
+    req.session.ticketMode = wantsTicket;
     passport.authenticate('saml')(req, res, next);
   });
 
@@ -186,6 +207,17 @@ function createApp(env = process.env) {
       req.session.destroy(() => res.json({ ok: true }));
     });
   });
+
+  app.locals.summary = {
+    spOrigin: new URL(baseUrl).origin,
+    entityId: issuer,
+    acsUrl: `${baseUrl}/saml/acs`,
+    idpEntryPoint: env.SAML_ENTRY_POINT,
+    allowedReturnOrigins: [...allowedOrigins],
+    ticketLogin: Boolean(clientSecret),
+    cookieSameSite: sameSite,
+    nacConfigured: Boolean(env.NAC_PRESET || env.NAC_API_URL),
+  };
 
   return app;
 }
