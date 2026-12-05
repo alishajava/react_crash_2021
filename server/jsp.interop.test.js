@@ -59,6 +59,11 @@ test('Java SsoFilter (mock servlet objects) against the real server', { skip: (!
     assert.ok(stdout.includes(`E.redirect=${base}/saml/login?mode=ticket&returnTo=${q('http://localhost:8080/app/page.jsp?x=1')} session=false`), stdout);
     assert.ok(stdout.includes('B.redirect=/app/page.jsp?x=1 oldSessionInvalidated=true user=kim@corp.com'), stdout);
     assert.ok(stdout.includes('C.chained=true'), stdout);
+    assert.ok(stdout.includes('H.chained=true error=0'), stdout);
+    assert.ok(stdout.includes('I.chained=false error=403'), stdout);
+    assert.ok(stdout.includes('J.chained=true error=0'), stdout);
+    assert.ok(stdout.includes('K.chained=false error=403'), stdout);
+    assert.ok(stdout.includes('L.chained=false error=403'), stdout);
   } finally {
     s.close();
     fs.rmSync(out, { recursive: true, force: true });

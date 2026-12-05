@@ -29,6 +29,8 @@ public class SsoFilter implements Filter {
     private SsoClient client;
     private String appBaseUrl;
     private final List<String> excludes = new ArrayList<String>();
+    /** path prefix -> groups (any one is enough). From init-param accessRules: "/admin=admins|hr;/report=hr". */
+    private final Map<String, List<String>> rules = new java.util.LinkedHashMap<String, List<String>>();
 
     @Override
     public void init(FilterConfig cfg) throws ServletException {
@@ -43,6 +45,18 @@ public class SsoFilter implements Filter {
         if (ex != null) {
             for (String p : ex.split(",")) if (!p.trim().isEmpty()) excludes.add(p.trim());
         }
+        String ar = cfg.getInitParameter("accessRules");
+        if (ar != null) {
+            for (String rule : ar.split(";")) {
+                if (rule.trim().isEmpty()) continue;
+                int eq = rule.indexOf('=');
+                if (eq < 1) throw new ServletException("accessRules entry must look like /path=group1|group2 : " + rule);
+                List<String> groups = new ArrayList<String>();
+                for (String g : rule.substring(eq + 1).split("\\|")) if (!g.trim().isEmpty()) groups.add(g.trim());
+                if (groups.isEmpty()) throw new ServletException("accessRules entry has no group: " + rule);
+                rules.put(rule.substring(0, eq).trim(), groups);
+            }
+        }
         client = new SsoClient(ssoBaseUrl, secret, 5000);
     }
 
@@ -51,7 +65,9 @@ public class SsoFilter implements Filter {
         HttpServletRequest req = (HttpServletRequest) rq;
         HttpServletResponse res = (HttpServletResponse) rs;
 
-        String path = req.getRequestURI().substring(req.getContextPath().length());
+        // The container's normalized path (decoded, no ;jsessionid, no "/../"): getRequestURI() is raw and
+        // could make "/static/../admin" look like an excluded path.
+        String path = (req.getServletPath() == null ? "" : req.getServletPath()) + (req.getPathInfo() == null ? "" : req.getPathInfo());
         for (String p : excludes) {
             if (path.startsWith(p)) {
                 chain.doFilter(rq, rs);
@@ -61,6 +77,12 @@ public class SsoFilter implements Filter {
 
         HttpSession session = req.getSession(false);
         if (session != null && session.getAttribute(SESSION_USER) != null) {
+            @SuppressWarnings("unchecked")
+            Map<String, String> u = (Map<String, String>) session.getAttribute(SESSION_USER);
+            if (!allowed(path, u)) {
+                res.sendError(HttpServletResponse.SC_FORBIDDEN, "Not in a required group");
+                return;
+            }
             chain.doFilter(rq, rs);
             return;
         }
@@ -89,6 +111,21 @@ public class SsoFilter implements Filter {
             return;
         }
         res.sendRedirect(client.loginUrl(appBaseUrl + selfPath(req)));
+    }
+
+    /** True when no rule matches the path, or the user is in at least one group of every matching rule. */
+    boolean allowed(String path, Map<String, String> user) {
+        for (Map.Entry<String, List<String>> r : rules.entrySet()) {
+            String prefix = r.getKey();
+            if (!(path.equals(prefix) || path.startsWith(prefix.endsWith("/") ? prefix : prefix + "/"))) continue;
+            String g = user.get("groups");
+            boolean ok = false;
+            if (g != null) {
+                for (String have : g.split(",")) if (r.getValue().contains(have.trim())) ok = true;
+            }
+            if (!ok) return false;
+        }
+        return true;
     }
 
     @Override

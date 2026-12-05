@@ -77,3 +77,17 @@ TRUST_PROXY=1                            # HTTPS 리버스 프록시 뒤에 둘 
 - Vue 도우미: Vue 3 반응성과 가짜 라우터로 단위 테스트했습니다. 실제 Vue 앱 안에서 돌려 보지는 않았습니다.
 - **미검증**: 실제 IdP, 넥사크로 스튜디오/런타임, 윈도우의 `build.cmd`(리눅스에서는 `build.sh`로 확인). 넥사크로 부분은 문서화된
   `transaction()`과 XML 데이터셋 규칙을 따라 작성했으니, 사용 중인 넥사크로 버전에서 확인해 주세요.
+
+## 그룹별 접근 제어 (권한)
+
+사용자의 그룹(`groups`)은 SAML 속성(`memberOf`) 또는 NAC에서 옵니다. 그룹 이름은 `/api/me` 의 `user.groups` 로 확인하세요.
+
+| 위치 | 설정 방법 | 동작 |
+|---|---|---|
+| SSO 서버 (Node) | `.env` 에 `ACCESS_RULES={"/api/admin":["admins"],"/api/report":["hr","admins"]}` | 로그인 안 함 401, 그룹 없음 403. 경로 단위(`/api/admin`은 `/api/administrator`에 적용 안 됨) |
+| SSO 서버에 직접 만든 API | `app.get('/api/x', requireGroup('admins'), handler)` (`require('./app').requireGroup`) | 같음 |
+| JSP | `web.xml` 필터의 `accessRules` = `/admin=admins;/report=hr\|admins` | 그룹 없음 403 (여러 그룹은 하나만 맞으면 통과) |
+| Vue | 라우트 `meta: { requiresAuth: true, group: 'admins' }` | 화면 이동만 막음. **화면 숨김은 보안이 아닙니다** — 데이터는 서버가 막아야 합니다 |
+| Nexacro | 화면에서 `ds_user.getColumn(0,"groups")` 로 메뉴를 숨기고, 거래(서버 JSP)는 위 JSP `accessRules` 로 보호 | 서버가 최종 판단 |
+
+규칙: 그룹 이름은 대소문자까지 정확히 일치해야 하며(NAC 그룹이 GUID이면 `NAC_GROUP_MAP` 으로 이름 변환), 여러 규칙이 겹치면 모두 통과해야 합니다.

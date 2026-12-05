@@ -4,7 +4,7 @@ const { createApp } = require('./app');
 const port = process.env.PORT || 4000;
 const app = createApp();
 
-app.listen(port, () => {
+const server = app.listen(port, () => {
   const c = app.locals.summary;
   console.log(`SAML SP listening on :${port}`);
   console.log('Settings in use (restart this server after editing server/.env):');
@@ -14,5 +14,22 @@ app.listen(port, () => {
   console.log(`  Allowed return origins ..... ${c.allowedReturnOrigins.join(', ')}`);
   console.log(`  Ticket login (JSP/Nexacro) . ${c.ticketLogin ? 'ENABLED' : 'DISABLED - set SSO_CLIENT_SECRET to enable'}`);
   console.log(`  Cookie SameSite ............ ${c.cookieSameSite}`);
+  console.log(`  Session store .............. ${c.sessionStore} (idle timeout ${c.sessionTtlMin} min)`);
+  if (c.accessRules.length) console.log(`  Access rules ............... ${c.accessRules.join('; ')}`);
   console.log(`  NAC (HR info) lookup ....... ${c.nacConfigured ? 'configured' : 'not configured (SAML attributes only)'}`);
+  for (const w of c.warnings) console.warn(`  WARNING: ${w}`);
 });
+
+// Graceful shutdown (Windows service stop, Ctrl+C, docker/systemd stop): finish open requests, then exit.
+let stopping = false;
+function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`${signal} received, shutting down...`);
+  app.locals.close();
+  server.close(() => process.exit(0));
+  server.closeIdleConnections();
+  setTimeout(() => process.exit(1), 10000).unref(); // do not hang forever on stuck connections
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

@@ -4,6 +4,8 @@ const session = require('express-session');
 const passport = require('passport');
 const { Strategy: SamlStrategy } = require('@node-saml/passport-saml');
 const { createHrResolver } = require('./hr');
+const { loadIdpMetadata } = require('./idp-metadata');
+const { FileSessionStore } = require('./file-session-store');
 
 const USER_FIELDS = ['id', 'email', 'name', 'employeeId', 'department', 'title', 'manager', 'hrSource'];
 
@@ -20,7 +22,88 @@ function addParam(url, key, value) {
   return url.startsWith('/') ? u.pathname + u.search + u.hash : u.toString();
 }
 
-function createApp(env = process.env) {
+// Log values may come from the IdP or the network: strip anything that could forge extra log lines.
+const clean = (v) => String(v === undefined || v === null ? '' : v).replace(/[\x00-\x20\x7f]+/g, '_').slice(0, 120);
+
+// Tiny in-memory limiter: returns 0 when allowed, otherwise the seconds until a new attempt is allowed.
+function createLimiter(max, windowMs) {
+  const hits = new Map();
+  return (key) => {
+    const now = Date.now();
+    const recent = (hits.get(key) || []).filter((t) => now - t < windowMs);
+    recent.push(now);
+    hits.set(key, recent);
+    if (hits.size > 10000) {
+      for (const [k, v] of hits) if (now - v[v.length - 1] >= windowMs) hits.delete(k);
+    }
+    return recent.length > max ? Math.max(1, Math.ceil((windowMs - (now - recent[0])) / 1000)) : 0;
+  };
+}
+
+// Attribute names IdPs commonly use (first non-empty wins; override with SAML_EMAIL_ATTR / SAML_NAME_ATTR).
+const EMAIL_ATTRS = ['email', 'mail', 'emailAddress', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress', 'urn:oid:0.9.2342.19200300.100.1.3'];
+const NAME_ATTRS = ['displayName', 'cn', 'name', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name', 'urn:oid:2.16.840.1.113730.3.1.241', 'urn:oid:2.5.4.3'];
+
+// Express middleware: 401 when not logged in, 403 unless the user is in at least one of the groups.
+function requireGroup(...groups) {
+  return (req, res, next) => {
+    if (!req.isAuthenticated || !req.isAuthenticated()) return res.status(401).json({ error: 'unauthenticated' });
+    const have = (req.user && req.user.groups) || [];
+    if (!groups.some((g) => have.includes(g))) return res.status(403).json({ error: 'forbidden', required: groups });
+    next();
+  };
+}
+
+// ACCESS_RULES='{"/api/admin":["admins"],"/api/report":["hr","admins"]}' -> [{prefix, groups}]
+function parseAccessRules(text) {
+  if (!text) return [];
+  let obj;
+  try { obj = JSON.parse(text); } catch { throw new Error('ACCESS_RULES must be valid JSON'); }
+  return Object.entries(obj).map(([prefix, groups]) => {
+    if (!prefix.startsWith('/') || !Array.isArray(groups) || !groups.length || !groups.every((g) => typeof g === 'string')) {
+      throw new Error(`ACCESS_RULES entry ${prefix}: expected {"/path": ["group", ...]}`);
+    }
+    return { prefix: prefix.replace(/\/+$/, ''), groups };
+  });
+}
+
+const PLACEHOLDER_SECRETS = new Set(['dev-secret-change-me', 'change-me', 'changeme', 'secret']);
+const isLocalHost = (h) => h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
+
+// Production refuses obviously unsafe settings and warns about risky ones.
+function checkProduction(env, allowedOrigins, baseUrl) {
+  const errors = [];
+  const warnings = [];
+  if (env.NODE_ENV !== 'production') return { errors, warnings };
+  if (env.SESSION_SECRET.length < 32 || PLACEHOLDER_SECRETS.has(env.SESSION_SECRET)) {
+    errors.push('SESSION_SECRET must be a random string of at least 32 characters in production.');
+  }
+  if (env.SSO_CLIENT_SECRET && (env.SSO_CLIENT_SECRET.length < 24 || PLACEHOLDER_SECRETS.has(env.SSO_CLIENT_SECRET))) {
+    errors.push('SSO_CLIENT_SECRET must be a random string of at least 24 characters in production.');
+  }
+  let idpHost = '';
+  try { idpHost = new URL(env.SAML_ENTRY_POINT).hostname; } catch { /* reported by the strategy */ }
+  if (isLocalHost(idpHost)) errors.push('SAML_ENTRY_POINT points to localhost (the dev IdP?). Use the real IdP URL in production.');
+  if (!baseUrl.startsWith('https://')) warnings.push('APP_URL is not https. Session cookies are Secure in production, so login only works over HTTPS.');
+  if (!env.SAML_ENTRY_POINT.startsWith('https://')) warnings.push('SAML_ENTRY_POINT is not https.');
+  const plain = [...allowedOrigins].filter((o) => o.startsWith('http://') && !isLocalHost(new URL(o).hostname));
+  if (plain.length) warnings.push(`ALLOWED_RETURN_ORIGINS has non-https origins: ${plain.join(', ')}`);
+  if (!env.SESSION_DIR) warnings.push('SESSION_DIR is not set: sessions live in memory and are lost on restart.');
+  if (!env.TRUST_PROXY) warnings.push('TRUST_PROXY is not set. Behind an HTTPS reverse proxy set TRUST_PROXY=1 (otherwise Secure cookies and client IPs are wrong).');
+  return { errors, warnings };
+}
+
+function createApp(envIn = process.env, { log = console.log } = {}) {
+  let env = envIn;
+  // IdP metadata XML fills in what is not set explicitly (explicit env vars win).
+  const md = env.SAML_IDP_METADATA_FILE ? loadIdpMetadata(env.SAML_IDP_METADATA_FILE) : null;
+  if (md) {
+    env = { ...env };
+    env.SAML_ENTRY_POINT = env.SAML_ENTRY_POINT || md.entryPoint;
+    env.SAML_IDP_CERT = env.SAML_IDP_CERT || md.certs.join(',');
+    env.SAML_IDP_ISSUER = env.SAML_IDP_ISSUER || md.entityId;
+    env.SAML_AUTHN_BINDING = env.SAML_AUTHN_BINDING || md.binding;
+  }
   const required = ['SAML_ENTRY_POINT', 'SAML_IDP_CERT', 'SESSION_SECRET'];
   const missing = required.filter((k) => !env[k]);
   if (missing.length) throw new Error(`Missing env: ${missing.join(', ')}`);
@@ -28,6 +111,8 @@ function createApp(env = process.env) {
   const baseUrl = env.APP_URL || 'http://localhost:3000'; // browser-facing origin (CRA proxies /api, /saml)
   const resolveHr = createHrResolver(env);
   const issuer = env.SAML_ISSUER || `${baseUrl}/saml/metadata`;
+  const audit = (event, fields = {}) =>
+    log(`[audit] ${new Date().toISOString()} event=${event} ` + Object.entries(fields).map(([k, v]) => `${k}=${clean(v)}`).join(' '));
 
   // Other apps (Vue, JSP, Nexacro, ...) allowed to receive users back / call /api from the browser.
   const allowedOrigins = new Set(
@@ -39,6 +124,35 @@ function createApp(env = process.env) {
   const tickets = new Map(); // one-time login tickets: ticket -> { user, exp }
 
   const sameSite = (env.COOKIE_SAMESITE || 'lax').toLowerCase();
+  const secureCookie = env.NODE_ENV === 'production' || sameSite === 'none';
+  const sessionTtlMs = Number(env.SESSION_TTL_MIN || 480) * 60000; // idle timeout (renewed on each request)
+
+  // SESSION_DIR: keep sessions on disk so a restart does not log everyone out (default: in memory).
+  const sessionStore = env.SESSION_DIR ? new FileSessionStore({ dir: env.SESSION_DIR, ttlMs: sessionTtlMs }) : null;
+
+  const prod = checkProduction(env, allowedOrigins, baseUrl);
+  if (prod.errors.length) throw new Error('Unsafe production configuration:\n- ' + prod.errors.join('\n- '));
+
+  const limitLogin = createLimiter(Number(env.RATE_LIMIT_LOGIN || 60), 60000);
+  const limitVerify = createLimiter(Number(env.RATE_LIMIT_VERIFY || 30), 60000);
+  const limited = (limiter, what) => (req, res, next) => {
+    const wait = limiter(req.ip);
+    if (!wait) return next();
+    audit('rate_limited', { what, ip: req.ip });
+    res.set('Retry-After', String(wait));
+    res.status(429).json({ error: 'too_many_requests', retryAfterSeconds: wait });
+  };
+
+  // An assertion may be used once: remember its ID until it would have expired anyway.
+  const seenAssertions = new Map();
+  const assertionSeenBefore = (id) => {
+    if (!id) return false;
+    const now = Date.now();
+    for (const [k, exp] of seenAssertions) if (exp < now) seenAssertions.delete(k);
+    if (seenAssertions.has(id)) return true;
+    seenAssertions.set(id, now + 15 * 60000);
+    return false;
+  };
 
   passport.use(
     new SamlStrategy(
@@ -46,19 +160,38 @@ function createApp(env = process.env) {
         callbackUrl: `${baseUrl}/saml/acs`,
         entryPoint: env.SAML_ENTRY_POINT,
         issuer,
-        idpCert: env.SAML_IDP_CERT,
+        // Several certificates (comma separated) are accepted: lets you roll over the IdP signing key.
+        idpCert: env.SAML_IDP_CERT.includes(',') ? env.SAML_IDP_CERT.split(',').map((c) => c.trim()).filter(Boolean) : env.SAML_IDP_CERT,
+        ...(env.SAML_IDP_ISSUER ? { idpIssuer: env.SAML_IDP_ISSUER } : {}), // also checks <Issuer> of the response
+        ...(env.SAML_NAMEID_FORMAT ? { identifierFormat: env.SAML_NAMEID_FORMAT } : {}),
+        acceptedClockSkewMs: Number(env.SAML_CLOCK_SKEW_MS || 5000),
+        ...(env.SAML_AUTHN_BINDING === 'post' ? { authnRequestBinding: 'HTTP-POST' } : {}),
         wantAssertionsSigned: true,
         wantAuthnResponseSigned: false,
-        identifierFormat: null,
+        identifierFormat: null, // overridden by SAML_NAMEID_FORMAT below
+        // 'ifPresent': a response that names the request it answers must match one we sent (blocks replay and
+        // login CSRF). 'always' also rejects IdP-initiated responses. In-memory: single SSO server instance.
+        validateInResponseTo: env.SAML_VALIDATE_IN_RESPONSE_TO || 'ifPresent',
       },
       (profile, done) => {
-        const email = profile.email || profile.nameID;
+        const assertionXml = typeof profile.getAssertionXml === 'function' ? profile.getAssertionXml() : '';
+        const assertionId = (/<(?:\w+:)?Assertion\b[^>]*\sID="([^"]+)"/.exec(assertionXml) || [])[1];
+        if (assertionSeenBefore(assertionId)) return done(new Error('SAML assertion was already used (replay)'));
+        const attr = (names, defaults) => {
+          for (const n of (names ? names.split(',').map((x) => x.trim()) : defaults)) {
+            const v = profile[n];
+            if (v !== undefined && v !== null && v !== '') return String(Array.isArray(v) ? v[0] : v);
+          }
+          return undefined;
+        };
+        const email = attr(env.SAML_EMAIL_ATTR, EMAIL_ATTRS) || profile.nameID;
+        const displayName = attr(env.SAML_NAME_ATTR, NAME_ATTRS);
         resolveHr(profile)
           .then((hr) =>
             done(null, {
               id: profile.nameID,
               email,
-              name: profile.displayName || profile.cn || profile.email || profile.nameID,
+              name: displayName || email,
               ...hr,
             })
           )
@@ -71,7 +204,18 @@ function createApp(env = process.env) {
   passport.deserializeUser((u, done) => done(null, u));
 
   const app = express();
+  app.get('/healthz', (req, res) => res.set('Cache-Control', 'no-store').json({ status: 'ok' })); // for load balancers / monitors
   if (env.TRUST_PROXY) app.set('trust proxy', Number(env.TRUST_PROXY) || env.TRUST_PROXY);
+
+  app.use((req, res, next) => {
+    res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' });
+    if (secureCookie) res.set('Strict-Transport-Security', 'max-age=15552000');
+    next();
+  });
+  app.use(['/api', '/saml/login', '/saml/acs'], (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
 
   // CORS for /api: only origins listed in ALLOWED_RETURN_ORIGINS, with cookies.
   app.use('/api', (req, res, next) => {
@@ -89,22 +233,43 @@ function createApp(env = process.env) {
     next();
   });
 
+  // State-changing /api calls from a browser must come from an allowed origin (CSRF defense).
+  // Server-to-server calls (e.g. ticket verify) send no Origin header and are authenticated by their secret.
+  app.use('/api', (req, res, next) => {
+    const origin = req.headers.origin;
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && origin && !allowedOrigins.has(origin)) {
+      audit('origin_denied', { ip: req.ip, origin, path: req.path });
+      return res.status(403).json({ error: 'origin_not_allowed' });
+    }
+    next();
+  });
+
   app.use(
     session({
+      ...(sessionStore ? { store: sessionStore } : {}),
+      name: secureCookie ? '__Host-sso.sid' : 'sso.sid',
       secret: env.SESSION_SECRET,
       resave: false,
       saveUninitialized: false,
-      cookie: {
-        httpOnly: true,
-        sameSite,
-        secure: env.NODE_ENV === 'production' || sameSite === 'none',
-      },
+      rolling: true,
+      cookie: { httpOnly: true, sameSite, secure: secureCookie, maxAge: sessionTtlMs },
     })
   );
   app.use(express.urlencoded({ extended: false }));
   app.use(express.json());
   app.use(passport.initialize());
   app.use(passport.session());
+
+  // Group-based access control for any path: every matching rule must pass. Matches whole path segments.
+  const accessRules = parseAccessRules(env.ACCESS_RULES);
+  if (accessRules.length) {
+    app.use((req, res, next) => {
+      const hit = accessRules.filter((r) => req.path === r.prefix || req.path.startsWith(r.prefix + '/'));
+      let i = 0;
+      const step = (err) => (err || i >= hit.length ? next(err) : (() => { const r = hit[i++]; requireGroup(...r.groups)(req, res, (e) => { if (!e && !res.headersSent) step(); }); })());
+      step();
+    });
+  }
 
   // Where to send the user after login: a same-site path, or an absolute URL on an allowed origin.
   function parseReturnTo(v) {
@@ -131,7 +296,7 @@ function createApp(env = process.env) {
 
   const refuse = (res, lines) => res.status(400).type('text/plain').send(lines.join('\n') + '\n');
 
-  app.get('/saml/login', (req, res, next) => {
+  app.get('/saml/login', limited(limitLogin, 'login'), (req, res, next) => {
     const wanted = req.query.returnTo; // strict: a bad returnTo is refused with an explanation
     const rt = parseReturnTo(wanted || req.query.next); // legacy "next": bad values quietly become "/"
     if (wanted && !rt) {
@@ -158,17 +323,19 @@ function createApp(env = process.env) {
     passport.authenticate('saml')(req, res, next);
   });
 
-  app.post('/saml/acs', (req, res, next) => {
+  app.post('/saml/acs', limited(limitLogin, 'acs'), (req, res, next) => {
     const { returnTo = '/', ticketMode = false } = req.session || {};
     passport.authenticate('saml', { keepSessionInfo: true }, (err, user) => {
       if (err || !user) {
-        if (err) console.warn(`[sso] SAML response rejected: ${err.message}`);
+        if (err) log(`[sso] SAML response rejected: ${err.message}`);
+        audit('login_failed', { ip: req.ip, reason: err ? err.message : 'no user' });
         return res.redirect(addParam(returnTo, 'sso', 'failed'));
       }
       req.logIn(user, { keepSessionInfo: true }, (loginErr) => {
         if (loginErr) return next(loginErr);
         delete req.session.returnTo;
         delete req.session.ticketMode;
+        audit('login_ok', { ip: req.ip, user: user.email, ticket: ticketMode ? 'yes' : 'no' });
         if (ticketMode) return res.redirect(addParam(returnTo, 'ticket', issueTicket(user)));
         res.redirect(returnTo);
       });
@@ -186,23 +353,30 @@ function createApp(env = process.env) {
   });
 
   // Server-to-server: exchange a one-time ticket for the user. Needs SSO_CLIENT_SECRET.
-  app.post('/api/sso/verify', (req, res) => {
+  app.post('/api/sso/verify', limited(limitVerify, 'verify'), (req, res) => {
     if (!clientSecret) return res.status(404).json({ error: 'disabled' });
     const given = Buffer.from((req.headers.authorization || '').replace(/^Bearer /, ''));
     const expected = Buffer.from(clientSecret);
     if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
+      audit('verify_denied', { ip: req.ip, reason: 'bad_secret' });
       return res.status(401).json({ error: 'unauthorized' });
     }
     const body = req.body || {};
     const rec = tickets.get(body.ticket);
     tickets.delete(body.ticket); // single use
-    if (!rec || rec.exp < Date.now()) return res.status(400).json({ error: 'invalid_ticket' });
+    if (!rec || rec.exp < Date.now()) {
+      audit('verify_denied', { ip: req.ip, reason: 'invalid_ticket' });
+      return res.status(400).json({ error: 'invalid_ticket' });
+    }
+    audit('verify_ok', { ip: req.ip, user: rec.user.email });
     if (body.format === 'form') return res.type('application/x-www-form-urlencoded').send(toForm(rec.user));
     res.json({ authenticated: true, user: rec.user });
   });
 
   app.post('/api/logout', (req, res, next) => {
+    const who = req.user && req.user.email;
     req.logout((err) => {
+      audit('logout', { ip: req.ip, user: who });
       if (err) return next(err);
       req.session.destroy(() => res.json({ ok: true }));
     });
@@ -216,10 +390,19 @@ function createApp(env = process.env) {
     allowedReturnOrigins: [...allowedOrigins],
     ticketLogin: Boolean(clientSecret),
     cookieSameSite: sameSite,
+    idpMetadataFile: env.SAML_IDP_METADATA_FILE || '',
+    authnBinding: env.SAML_AUTHN_BINDING || 'redirect',
+    accessRules: accessRules.map((r) => `${r.prefix} -> ${r.groups.join('|')}`),
+    sessionStore: sessionStore ? 'file' : 'memory',
     nacConfigured: Boolean(env.NAC_PRESET || env.NAC_API_URL),
+    validateInResponseTo: env.SAML_VALIDATE_IN_RESPONSE_TO || 'ifPresent',
+    sessionTtlMin: sessionTtlMs / 60000,
+    production: env.NODE_ENV === 'production',
+    warnings: prod.warnings,
   };
 
+  app.locals.close = () => sessionStore && sessionStore.close();
   return app;
 }
 
-module.exports = { createApp };
+module.exports = { createApp, requireGroup };
