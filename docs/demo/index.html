@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SSO 흐름 시뮬레이션</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2430;--mute:#5d6878;--line:#d9dee6;--accent:#2563eb;--ok:#15803d;--bad:#b91c1c;--warn:#fff3cd;--code:#eef1f5}
+@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--ink:#e6e9ef;--mute:#9aa5b5;--line:#2c3441;--accent:#6ea0ff;--ok:#4ade80;--bad:#f87171;--warn:#3b3318;--code:#232a35}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Malgun Gothic",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 12px}
+.notice{background:var(--warn);padding:8px 12px;border-radius:8px;margin:0 0 16px;font-size:14px}
+.opts{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:16px;font-size:14px}
+.opts label{display:flex;gap:6px;align-items:center}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:800px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card h2{font-size:14px;margin:0 0 10px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 12px;border-radius:8px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:hover{filter:brightness(.96)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.user{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:8px}
+.user b{font-size:16px}
+.kv{display:grid;grid-template-columns:90px 1fr;gap:2px 8px;font-size:14px;margin-top:6px}
+.kv span:nth-child(odd){color:var(--mute)}
+.tag{display:inline-block;background:var(--code);border-radius:999px;padding:0 8px;margin:0 4px 2px 0;font-size:12px}
+pre{background:var(--code);border-radius:8px;padding:10px;margin:8px 0 0;font-size:12.5px;white-space:pre-wrap;word-break:break-all;max-height:170px;overflow:auto}
+.idp button{display:block;width:100%;text-align:left;margin-top:8px}
+.idp small{color:var(--mute)}
+#log{list-style:none;margin:0;padding:0;max-height:430px;overflow:auto}
+#log li{padding:6px 0;border-bottom:1px dashed var(--line);font-size:13.5px}
+#log li:last-child{border:0}
+.who{display:inline-block;min-width:64px;font-size:11px;font-weight:700;color:var(--mute)}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+.hidden{display:none}
+.full{grid-column:1/-1}
+</style>
+</head>
+<body>
+<main>
+  <h1>SSO 흐름 시뮬레이션</h1>
+  <p class="sub">SAML SSO가 어떤 순서로 동작하는지 브라우저 안에서 체험해 보는 화면입니다.</p>
+  <p class="notice">⚠ 이 화면은 <b>흉내(시뮬레이션)</b>입니다. 실제 SSO 서버·SAML 서명 검증 코드는 실행되지 않습니다. 실제 동작은 저장소의 <code>server/</code>를 로컬에서 실행해 확인하세요.</p>
+
+  <div class="opts">
+    <label>연결할 앱
+      <select id="client">
+        <option value="cookie">React / Vue (쿠키 세션)</option>
+        <option value="ticket">JSP / Nexacro (일회용 티켓)</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="nac"> NAC(지니언스)로 인사정보 보강</label>
+    <label><input type="checkbox" id="tamper"> 응답 위조 시도 (서명 깨기)</label>
+    <button id="reset">처음부터</button>
+  </div>
+
+  <div class="grid">
+    <section class="card" id="app">
+      <h2>① 내 앱 (브라우저)</h2>
+      <div id="appBody"></div>
+    </section>
+
+    <section class="card idp hidden" id="idp">
+      <h2>② IdP 로그인 화면 (파로스인포 역할)</h2>
+      <p style="margin:0;color:var(--mute);font-size:14px">로그인할 사용자를 고르세요. 실제 IdP는 여기서 비밀번호/인증서를 확인합니다.</p>
+      <div id="idpUsers"></div>
+    </section>
+
+    <section class="card full">
+      <h2>진행 로그 — 누가 누구에게 무엇을 보냈나</h2>
+      <ol id="log"></ol>
+    </section>
+  </div>
+</main>
+<script>
+const USERS = [
+  { label: '홍길동 / 개발팀 팀장 (Admins)', email: 'hong@corp.example', name: '홍길동', employeeId: 'E1001', department: '개발팀', title: '팀장', groups: ['Employees', 'Admins'] },
+  { label: '김영희 / 인사팀 대리 (Employees)', email: 'kim@corp.example', name: '김영희', employeeId: 'E2002', department: '인사팀', title: '대리', groups: ['Employees'] },
+  { label: '외부 협력사 (속성 없음)', email: 'guest@partner.example', name: 'Guest', groups: [] },
+];
+// What the pretend NAC knows (overrides the IdP's attributes, like NAC_FIELD_MAP in the real server).
+const NAC = {
+  'hong@corp.example': { title: '선임 (NAC 값)', groups: ['employees', 'admins'] },
+  'kim@corp.example': { title: '팀장 (NAC 값)', department: '인사팀', groups: ['employees', 'hr'] },
+};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let state;
+function fresh() { state = { phase: 'out', user: null, ticket: null, requestId: null, usedTicket: false, apiOut: '' }; }
+
+function log(who, html, cls) {
+  const li = document.createElement('li');
+  li.innerHTML = `<span class="who">${who}</span> <span class="${cls || ''}">${html}</span>`;
+  $('log').appendChild(li);
+  $('log').scrollTop = 1e9;
+}
+const rand = (n) => Array.from({ length: n }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('');
+
+function render() {
+  const mode = $('client').value;
+  const b = $('appBody');
+  $('idp').classList.toggle('hidden', state.phase !== 'idp');
+  if (state.phase === 'out') {
+    b.innerHTML = `<p style="margin:0 0 8px">로그인하지 않은 상태입니다.</p><button class="primary" id="go">SSO로 로그인</button>`;
+    $('go').onclick = startLogin;
+  } else if (state.phase === 'idp') {
+    b.innerHTML = `<p style="margin:0">IdP 로그인 화면으로 이동했습니다. 오른쪽/아래에서 사용자를 고르세요.</p>`;
+  } else if (state.phase === 'ticket') {
+    b.innerHTML = `<p style="margin:0 0 6px">앱 서버(JSP)가 주소의 티켓을 받았습니다:</p><pre>?ticket=${esc(state.ticket)}</pre>
+      <div class="row"><button class="primary" id="verify">앱 서버가 티켓 확인 (서버↔서버)</button></div>`;
+    $('verify').onclick = verifyTicket;
+  } else {
+    const u = state.user;
+    b.innerHTML = `<div class="user"><b>${esc(u.name)}</b> (${esc(u.email)})
+      <div class="kv"><span>사번</span><span>${esc(u.employeeId || '-')}</span><span>부서</span><span>${esc(u.department || '-')}</span><span>직급</span><span>${esc(u.title || '-')}</span><span>그룹</span><span>${u.groups.map((g) => `<span class="tag">${esc(g)}</span>`).join('') || '-'}</span><span>출처</span><span>${esc(u.hrSource)}</span></div></div>
+      <div class="row"><button id="me">/api/me 호출</button><button id="adm">관리자 API 호출 (/api/admin/x)</button><button id="out">로그아웃</button></div>
+      ${state.apiOut ? `<pre>${esc(state.apiOut)}</pre>` : ''}`;
+    $('me').onclick = () => api('/api/me');
+    $('adm').onclick = () => api('/api/admin/x');
+    $('out').onclick = logout;
+  }
+  const iu = $('idpUsers');
+  if (state.phase === 'idp') {
+    iu.innerHTML = USERS.map((u, i) => `<button data-i="${i}">${esc(u.label)}<br><small>${esc(u.email)}</small></button>`).join('');
+    iu.querySelectorAll('button').forEach((x) => (x.onclick = () => pickUser(USERS[x.dataset.i])));
+  }
+}
+
+function startLogin() {
+  state.requestId = '_' + rand(16);
+  const mode = $('client').value;
+  log('브라우저', `앱 → <code>/saml/login?returnTo=…${mode === 'ticket' ? '&amp;mode=ticket' : ''}</code>`);
+  log('SSO 서버', `returnTo가 <b>허용 목록(ALLOWED_RETURN_ORIGINS)</b>에 있는지 확인 → OK. 요청 ID <code>${state.requestId}</code>를 기억하고 IdP로 보냅니다 (SAMLRequest, 302).`);
+  state.phase = 'idp';
+  log('IdP', '로그인 화면 표시. 사용자가 인증하면 서명된 SAML 응답을 만듭니다.');
+  render();
+}
+
+function pickUser(u) {
+  const tamper = $('tamper').checked;
+  log('IdP', `<b>${esc(u.name)}</b> 인증 완료 → 서명된 SAML 응답(InResponseTo=<code>${state.requestId}</code>)을 브라우저가 SSO 서버 ACS로 POST 합니다${tamper ? ' — <b>(시뮬레이션: 응답을 중간에서 위조)</b>' : ''}.`);
+  log('SSO 서버', 'ACS 수신. 서명 검증 중…');
+  if (tamper) {
+    log('SSO 서버', '서명이 맞지 않음 → <b>로그인 거부</b> (<code>?sso=failed</code> 로 앱에 되돌림). 서버 로그에는 <code>login_failed</code> 감사 기록이 남습니다.', 'bad');
+    state.phase = 'out';
+    return render();
+  }
+  log('SSO 서버', '서명 OK · Audience OK · 유효시간 OK · InResponseTo가 보낸 요청과 일치 OK · 같은 어서션을 이미 쓴 적 없음 OK', 'ok');
+  let user = { ...u, groups: [...u.groups], hrSource: 'saml' };
+  if ($('nac').checked) {
+    const n = NAC[u.email];
+    if (n) { user = { ...user, ...n, hrSource: 'saml+nac' }; log('SSO 서버', `NAC REST 조회(${esc(u.email)}) → 부서/직급/그룹을 <b>NAC 값으로 덮어씀</b>.`, 'ok'); }
+    else log('SSO 서버', 'NAC에 없는 사용자 → SAML 속성만 사용 (NAC 실패가 로그인을 막지는 않음).');
+  }
+  state.user = user;
+  if ($('client').value === 'ticket') {
+    state.ticket = rand(32);
+    state.phase = 'ticket';
+    log('SSO 서버', `사용자 정보는 URL에 넣지 않고 <b>60초짜리 일회용 티켓</b>만 앱 주소에 붙여 돌려보냅니다.`);
+  } else {
+    state.phase = 'in';
+    log('SSO 서버', '세션 쿠키(HttpOnly, SameSite)를 발급하고 앱으로 돌려보냅니다. 앱은 <code>/api/me</code>로 사용자 정보를 받습니다.');
+  }
+  render();
+}
+
+function verifyTicket() {
+  if (state.usedTicket) {
+    log('SSO 서버', '이미 사용한 티켓 → <b>거부</b> (일회용).', 'bad');
+    return;
+  }
+  log('JSP 서버', '<code>POST /api/sso/verify</code> + <code>Authorization: Bearer SSO_CLIENT_SECRET</code> (브라우저를 거치지 않는 서버 간 호출).');
+  log('SSO 서버', '비밀값 OK · 티켓 유효 → 사용자 정보 반환, 티켓 폐기. JSP는 새 세션을 만들고(세션 고정 방지) 티켓 없는 주소로 리디렉션합니다.', 'ok');
+  state.usedTicket = true;
+  state.phase = 'in';
+  render();
+}
+
+function api(path) {
+  const u = state.user;
+  log('브라우저', `<code>GET ${path}</code>`);
+  if (path === '/api/me') {
+    state.apiOut = JSON.stringify({ authenticated: true, user: u }, null, 2);
+    log('SSO 서버', '200 — 로그인된 사용자 정보');
+  } else {
+    // ACCESS_RULES={"/api/admin":["Admins"]}: group names are matched exactly (case-sensitive)
+    const ok = u.groups.includes('Admins');
+    state.apiOut = ok ? '404 (권한은 통과 — 이 경로에 만든 API가 아직 없음)' : '403 ' + JSON.stringify({ error: 'forbidden', required: ['Admins'] });
+    log('SSO 서버', `규칙 <code>/api/admin → Admins</code> : 사용자 그룹 [${u.groups.join(', ') || '없음'}] → ${ok ? '<b>통과</b>' : '<b>403 거부</b>'}${!ok && state.user.hrSource === 'saml+nac' ? ' (NAC 그룹은 소문자라 이름이 달라 거부됨 — 그룹 이름은 대소문자까지 같아야 합니다)' : ''}`, ok ? 'ok' : 'bad');
+  }
+  render();
+}
+
+function logout() {
+  log('브라우저', '<code>POST /api/logout</code> (Origin 헤더가 허용된 앱 주소인지 확인 → OK)');
+  log('SSO 서버', '세션 삭제.', 'ok');
+  fresh();
+  render();
+}
+
+$('reset').onclick = () => { $('log').innerHTML = ''; fresh(); render(); };
+$('client').onchange = () => $('reset').click();
+fresh(); render();
+log('안내', '"SSO로 로그인"을 눌러 보세요. 위의 옵션(앱 종류, NAC, 위조)을 바꾸면 흐름이 달라집니다.');
+</script>
+</body>
+</html>
