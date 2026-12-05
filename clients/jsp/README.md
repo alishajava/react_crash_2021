@@ -23,9 +23,19 @@ Tomcat 9(`javax.servlet`)를 씁니다. Tomcat 10 이상은 `jakarta`라서 `Sso
    ```
    리눅스/맥은 `./build.sh /경로/lib/servlet-api.jar`.
 4. 결과 폴더 `build\sso-demo`를 `C:\tomcat\webapps\sso-demo`로 복사합니다.
-5. 비밀값을 환경변수로 주고 Tomcat을 실행합니다(SSO 서버 `.env`의 `SSO_CLIENT_SECRET`과 같은 값).
+5. 비밀값(SSO 서버 `.env`의 `SSO_CLIENT_SECRET`과 같은 값)과 `CATALINA_HOME`을 설정하고 Tomcat을 실행합니다.
+   `catalina.bat`은 `CATALINA_HOME`이 없으면 스크립트 위치가 아니라 **현재 폴더**로 추측하므로, 직접 지정하거나
+   `bin` 폴더에서 실행해야 합니다(그렇지 않으면 "The CATALINA_HOME environment variable is not defined correctly" 오류).
+   명령 프롬프트(cmd):
    ```
+   set CATALINA_HOME=C:\tomcat
    set SSO_CLIENT_SECRET=dev-secret-change-me
+   C:\tomcat\bin\catalina.bat run
+   ```
+   PowerShell:
+   ```
+   $env:CATALINA_HOME="C:\tomcat"
+   $env:SSO_CLIENT_SECRET="dev-secret-change-me"
    C:\tomcat\bin\catalina.bat run
    ```
 6. `http://localhost:8081/sso-demo/me.jsp`에 접속하면 가짜 IdP로 이동하고, 사용자를 고르면 `me.jsp`로 돌아옵니다.
