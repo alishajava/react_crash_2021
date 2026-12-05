@@ -1,4 +1,4 @@
-# 지니언스(Genians NAC) 인사정보 연동 요청 체크리스트
+# NAC 인사정보 연동 요청 체크리스트
 
 NAC에서 사번·부서·직급·그룹을 가져오려면 아래를 받아야 합니다. (우리 서버가 NAC REST API를 서버-서버로 호출)
 
@@ -31,4 +31,4 @@ NAC_API_TOKEN=dev-token
 NAC_LOOKUP_KEY=email
 ```
 개발용 IdP(`npm run dev-idp`)의 사용자 이메일과 가짜 NAC의 사용자(`hong@corp.example`, `kim@corp.example`)가 같으면 로그인 후 `/api/me` 에 부서·직급·그룹이 채워집니다.
-(Cisco ISE 형태는 `NAC_PRESET=cisco-ise`, `NAC_BASE_URL=http://127.0.0.1:9060`, `NAC_API_USER=dev`, `NAC_API_PASSWORD=dev`.)
+(ERS 형태 프리셋은 `NAC_PRESET=cisco-ise`, `NAC_BASE_URL=http://127.0.0.1:9060`, `NAC_API_USER=dev`, `NAC_API_PASSWORD=dev`.)

@@ -7,8 +7,8 @@ SSO 서버(Node), JSP 앱(Tomcat)을 Windows 서버에 올리는 방법입니다
 ## 0. 구조와 제약
 
 ```
-브라우저 ──HTTPS──> [리버스 프록시: IIS(ARR) 또는 Nginx] ──HTTP──> SSO 서버(Node, :4000) <── IdP(파로스인포)
-                                                         └──> NAC(지니언스) REST
+브라우저 ──HTTPS──> [리버스 프록시: IIS(ARR) 또는 Nginx] ──HTTP──> SSO 서버(Node, :4000) <── IdP
+                                                         └──> NAC REST
 JSP/Nexacro 서버(Tomcat) ──HTTPS(서버-서버)──> SSO 서버 /api/sso/verify
 ```
 
@@ -19,7 +19,7 @@ JSP/Nexacro 서버(Tomcat) ──HTTPS(서버-서버)──> SSO 서버 /api/sso
 ## 1. 준비물
 
 - Node.js 20 이상(LTS), Git 또는 배포 파일 복사, 서버 도메인(예: `sso.corp.example.com`)과 HTTPS 인증서
-- 파로스인포에서 받은 **IdP 메타데이터 XML** (`docs/request-pharosinfo.md`)
+- IdP 업체에서 받은 **IdP 메타데이터 XML** (`docs/request-idp.md`)
 - 방화벽: 외부 → 프록시 443만 허용. SSO 서버 포트(4000)는 프록시 서버 내부에서만 접근되게 하세요.
 
 ## 2. SSO 서버 설치
@@ -99,9 +99,9 @@ server {
 공통 확인: 프록시가 `X-Forwarded-Proto: https` 를 붙이고 `.env` 에 `TRUST_PROXY=1` 이어야 합니다.
 `https://sso.corp.example.com/healthz` 가 열리고, 로그인 후 브라우저 쿠키 이름이 `__Host-sso.sid` 인지 확인하세요.
 
-## 5. IdP(파로스인포)에 운영 주소 등록
+## 5. IdP에 운영 주소 등록
 
-파로스인포에 **운영** 값을 전달: Entity ID = `https://sso.corp.example.com/saml/metadata`, ACS = `https://sso.corp.example.com/saml/acs`.
+IdP 업체에 **운영** 값을 전달: Entity ID = `https://sso.corp.example.com/saml/metadata`, ACS = `https://sso.corp.example.com/saml/acs`.
 개발용 값(localhost)과 섞이지 않게 환경별로 분리 요청하세요.
 
 ## 6. JSP(Tomcat) 서버 연결
@@ -113,9 +113,9 @@ server {
 - Tomcat 10 이상은 `javax.servlet` 대신 `jakarta.servlet` 이라 `SsoFilter` 의 import 를 바꿔 다시 빌드해야 합니다(미검증).
 - Tomcat 앞단에서도 HTTPS 를 종료한다면 세션 쿠키에 Secure/HttpOnly 설정을 확인하세요.
 
-## 7. NAC(지니언스) 연동
+## 7. NAC 연동
 
-`docs/request-genians.md` 의 항목을 받은 뒤 `.env` 의 `NAC_*` 를 채우세요. SSO 서버 IP 를 NAC 허용 목록에 등록해야 합니다.
+`docs/request-nac.md` 의 항목을 받은 뒤 `.env` 의 `NAC_*` 를 채우세요. SSO 서버 IP 를 NAC 허용 목록에 등록해야 합니다.
 사설 인증서면 `NODE_EXTRA_CA_CERTS=C:\sso\corp-ca.pem`. 먼저 `npm run dev-nac` 로 연결 방식을 연습할 수 있습니다.
 
 ## 8. 운영 점검표
@@ -123,7 +123,7 @@ server {
 - [ ] `NODE_ENV=production`, 시작 로그에 `WARNING` 없음
 - [ ] `SESSION_SECRET`, `SSO_CLIENT_SECRET` 은 임의 문자열이며 저장소/메신저에 남기지 않음
 - [ ] 브라우저는 HTTPS 로만 접속, HTTP 는 HTTPS 로 리디렉션
-- [ ] IdP 메타데이터(`SAML_IDP_METADATA_FILE`)의 인증서 만료일 확인, 교체 일정 파로스인포와 합의
+- [ ] IdP 메타데이터(`SAML_IDP_METADATA_FILE`)의 인증서 만료일 확인, 교체 일정 IdP 업체와 합의
 - [ ] `ALLOWED_RETURN_ORIGINS` 는 실제 앱 주소만(https)
 - [ ] `ACCESS_RULES` / JSP `accessRules` 로 관리자 화면 보호, 테스트 계정으로 403 확인
 - [ ] `C:\sso\logs` 회전 확인, `[audit]` 로그 주기 점검
@@ -131,7 +131,7 @@ server {
 - [ ] 서버 재시작 후 기존 로그인 유지, 재시작 중 로그인 시도는 재시도로 해결됨을 사용자에게 안내
 - [ ] 서버 시간 동기화(NTP) — IdP와 시간 차이가 크면 로그인이 거부됩니다
 - [ ] `npm audit --omit=dev` 결과 정기 확인 및 의존성 업데이트
-- [ ] 장애 시 연락처: 파로스인포(IdP), 지니언스(NAC)
+- [ ] 장애 시 연락처: IdP 업체, NAC 업체
 
 ## 9. 문제 해결
 
