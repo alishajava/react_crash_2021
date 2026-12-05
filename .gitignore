@@ -28,3 +28,6 @@ yarn-error.log*
 
 # Client examples
 clients/**/node_modules
+
+# Dev IdP key pair (generated locally)
+server/dev-idp/.keys.json

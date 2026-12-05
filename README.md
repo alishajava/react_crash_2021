@@ -74,9 +74,23 @@ This section has moved here: [https://facebook.github.io/create-react-app/docs/t
 SAML은 서버 쪽 Service Provider가 필요해서 `server/`에 작은 Express 앱(`@node-saml/passport-saml`)을 두었습니다.
 CRA 개발 서버는 `src/setupProxy.js`로 `/api`, `/saml` 요청을 이 서버에 전달합니다(대상은 `SSO_SERVER_URL`로 바꿀 수 있음).
 
-1. `cd server && npm install && cp .env.example .env` 후 IdP 값을 채웁니다
-   (환경변수로 내보내기: `set -a; . ./.env; set +a`).
-2. `npm start`(포트 4000), 그다음 저장소 루트에서 `npm start`(포트 3000).
+**IdP 없이 바로 시험하기 (Docker 불필요)**: 개발용 가짜 IdP가 들어 있습니다.
+
+```bash
+npm install && cd server && npm install   # 의존성 설치
+npm run dev-idp                            # 터미널 1: 가짜 IdP (8080). 처음 실행하면 server/.env를 만들어 줍니다
+npm start                                  # 터미널 2 (server/): SSO 서버 (4000)
+# 터미널 3, 저장소 루트에서:
+npm start                                  # React (3000)
+```
+`http://localhost:3000`에서 "Sign in with SSO"를 누르면 가짜 IdP 화면이 뜨고, 사용자를 고르면 로그인됩니다.
+사용자와 인사 정보는 `server/dev-idp/users.json`에서 바꿀 수 있습니다.
+가짜 IdP는 **비밀번호를 확인하지 않는 개발 전용**입니다. 운영 환경에서는 절대 사용하지 마세요(`NODE_ENV=production`이면 실행을 거부합니다).
+
+**실제 IdP 사용하기**
+1. `cd server && cp .env.example .env` 후 `SAML_ENTRY_POINT`, `SAML_IDP_CERT`, `SESSION_SECRET`을 채웁니다.
+   서버가 `server/.env`를 자동으로 읽습니다(이미 설정된 환경변수가 우선). JSON 값은 작은따옴표로 감싸세요.
+2. `npm start`(server/, 포트 4000), 그다음 저장소 루트에서 `npm start`(포트 3000).
 3. IdP에 `http://localhost:3000/saml/metadata`로 SP를 등록합니다
    (ACS URL: `http://localhost:3000/saml/acs`, Entity ID = `SAML_ISSUER`).
 
