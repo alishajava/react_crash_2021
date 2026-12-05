@@ -15,6 +15,25 @@ JSP / 넥사크로 ──returnTo&mode=ticket──▶ SSO 서버 ──SAML─�
    ◀── 302 returnTo?ticket=… ──   이후  JSP ──POST /api/sso/verify (Bearer 비밀값)──▶ SSO 서버 ──▶ 사용자 정보
 ```
 
+## 로컬에서 전체 시험하기 (가짜 IdP 사용, 윈도우 기준)
+
+모든 서비스의 포트: 가짜 IdP `8080`, SSO 서버 `4000`, React `3000`, Vue 데모 `5173`, Tomcat `8081`
+(Tomcat 기본 포트 8080은 가짜 IdP와 겹치므로 8081로 바꿉니다).
+
+1. **`server\.env` 수정** (가짜 IdP를 한 번 실행해서 `.env`가 만들어져 있어야 합니다). 아래 값으로 바꾸거나 추가합니다.
+   ```
+   APP_URL=http://localhost:4000
+   ALLOWED_RETURN_ORIGINS=http://localhost:3000,http://localhost:5173,http://localhost:8081
+   SSO_CLIENT_SECRET=dev-secret-change-me
+   ```
+   `SAML_ENTRY_POINT`, `SAML_IDP_CERT`, `SESSION_SECRET`은 그대로 둡니다.
+2. **가짜 IdP와 SSO 서버를 다시 시작합니다**(`.env`는 시작할 때만 읽습니다). `server` 폴더에서 `npm run dev-idp`와 `npm start`.
+   가짜 IdP는 `APP_URL`을 따라가므로 IdP 쪽에서 따로 등록할 것은 없습니다.
+3. **React**(저장소 루트에서 `npm start`): 그대로 동작합니다. `http://localhost:3000`
+4. **Vue 데모**: `cd clients\vue` → `npx http-server -p 5173 -c-1` → `http://localhost:5173/demo/index.html`
+5. **JSP / 넥사크로용 Tomcat 9**: `clients/jsp/README.md`의 "데모로 시험하기"를 보세요.
+   로그인 후 `http://localhost:8081/sso-demo/me.jsp`(JSP), `http://localhost:8081/sso-demo/sso/userinfo.jsp`(넥사크로용 XML).
+
 ## SSO 서버 설정 (`server/.env`)
 
 ```
@@ -35,8 +54,9 @@ TRUST_PROXY=1                            # HTTPS 리버스 프록시 뒤에 둘 
 ## 검증 범위
 
 - 서버(SAML 로그인 → ACS → 세션, 티켓, CORS, 리다이렉트 검사): SAML 응답에 서명하는 가짜 IdP로 자동 테스트했습니다.
+- 위의 로컬 구성 전체(React, Vue 데모, **Tomcat 9의 JSP**, 넥사크로용 `userinfo.jsp`)를 실제 브라우저로 로그인/로그아웃까지 확인했습니다.
 - Java `SsoClient`, `NexacroXml`, `SsoFilter`: Java 8 수준으로 Servlet 4.0.1에 맞춰 컴파일했고, 실제 서버를 상대로 실행했습니다
   (필터는 가짜 서블릿 객체로 시험했고, 실제 Tomcat 안에서 돌려 보지는 않았습니다).
 - Vue 도우미: Vue 3 반응성과 가짜 라우터로 단위 테스트했습니다. 실제 Vue 앱 안에서 돌려 보지는 않았습니다.
-- **미검증**: 실제 IdP, 실제 Tomcat/JSP 렌더링, 넥사크로 스튜디오/런타임. 넥사크로 부분은 문서화된
+- **미검증**: 실제 IdP, 넥사크로 스튜디오/런타임, 윈도우의 `build.cmd`(리눅스에서는 `build.sh`로 확인). 넥사크로 부분은 문서화된
   `transaction()`과 XML 데이터셋 규칙을 따라 작성했으니, 사용 중인 넥사크로 버전에서 확인해 주세요.

@@ -12,6 +12,7 @@
    서비스 URL이 모두 세션을 요구하게 됩니다(공개해야 하는 경로가 있으면 `excludePaths`로 제외).
 2. `userinfo.jsp`를 예를 들어 `/sso/userinfo.jsp`에 복사합니다. 세션 사용자를 넥사크로 XML 데이터셋 `ds_user`로
    돌려줍니다(세션이 없으면 `ErrorCode -401`).
+   (`clients/jsp`의 데모를 빌드하면 `/sso-demo/sso/userinfo.jsp`로 배포되어 브라우저로 XML 출력을 확인할 수 있습니다.)
 3. 폼에 문자열 컬럼 `id, email, name, employeeId, department, title, manager, groups`를 가진 Dataset `ds_user`를
    추가한 뒤 다음과 같이 호출합니다.
 

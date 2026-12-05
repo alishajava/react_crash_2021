@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://xmlns.jcp.org/xml/ns/javaee" version="3.1">
+  <display-name>sso-demo</display-name>
+
+  <filter>
+    <filter-name>SsoFilter</filter-name>
+    <filter-class>com.example.sso.SsoFilter</filter-class>
+    <init-param>
+      <param-name>ssoBaseUrl</param-name>
+      <param-value>http://localhost:4000</param-value>   <!-- SSO 서버 -->
+    </init-param>
+    <init-param>
+      <param-name>appBaseUrl</param-name>
+      <param-value>http://localhost:8081</param-value>   <!-- 이 앱(Tomcat)의 주소. 컨텍스트 경로는 넣지 않음 -->
+    </init-param>
+    <!-- clientSecret: 환경변수 SSO_CLIENT_SECRET에서 읽습니다 (SSO 서버 .env의 값과 같아야 함) -->
+    <init-param>
+      <param-name>excludePaths</param-name>
+      <param-value>/favicon.ico</param-value>
+    </init-param>
+  </filter>
+  <filter-mapping>
+    <filter-name>SsoFilter</filter-name>
+    <url-pattern>/*</url-pattern>
+  </filter-mapping>
+
+  <welcome-file-list>
+    <welcome-file>me.jsp</welcome-file>
+  </welcome-file-list>
+</web-app>

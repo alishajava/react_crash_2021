@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>Vue SSO 데모 (프레임워크 없이 sso.js만 사용)</title>
+  <style>body{font:16px system-ui;max-width:560px;margin:40px auto;padding:0 16px}button{margin-right:8px;padding:8px 14px}</style>
+</head>
+<body>
+  <h1>SSO 데모 (5173)</h1>
+  <p id="out">확인 중…</p>
+  <button id="login">Sign in with SSO</button>
+  <button id="logout">Sign out</button>
+  <script type="module">
+    // Vue 앱에서 쓰는 것과 같은 sso.js 입니다. 서버 주소만 바꿔서 사용하세요.
+    import { createSso } from '../sso.js';
+    const sso = createSso({ baseUrl: 'http://localhost:4000' });
+    const out = document.getElementById('out');
+    async function show() {
+      try {
+        const u = await sso.me();
+        out.textContent = u
+          ? `로그인됨: ${u.name} (${u.email}) · ${u.department || '-'} · 그룹: ${(u.groups || []).join(', ') || '-'}`
+          : '로그인 안 됨';
+      } catch (e) {
+        out.textContent = '서버에 연결할 수 없습니다: ' + e.message;
+      }
+    }
+    document.getElementById('login').onclick = () => sso.login();
+    document.getElementById('logout').onclick = async () => { await sso.logout(); await show(); };
+    show();
+  </script>
+</body>
+</html>
