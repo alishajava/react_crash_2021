@@ -4,6 +4,7 @@ const session = require('express-session');
 const passport = require('passport');
 const { Strategy: SamlStrategy } = require('@node-saml/passport-saml');
 const { createHrResolver } = require('./hr');
+const { loadIdpMetadata } = require('./idp-metadata');
 
 const USER_FIELDS = ['id', 'email', 'name', 'employeeId', 'department', 'title', 'manager', 'hrSource'];
 
@@ -38,6 +39,10 @@ function createLimiter(max, windowMs) {
   };
 }
 
+// Attribute names IdPs commonly use (first non-empty wins; override with SAML_EMAIL_ATTR / SAML_NAME_ATTR).
+const EMAIL_ATTRS = ['email', 'mail', 'emailAddress', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress', 'urn:oid:0.9.2342.19200300.100.1.3'];
+const NAME_ATTRS = ['displayName', 'cn', 'name', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name', 'urn:oid:2.16.840.1.113730.3.1.241', 'urn:oid:2.5.4.3'];
+
 const PLACEHOLDER_SECRETS = new Set(['dev-secret-change-me', 'change-me', 'changeme', 'secret']);
 const isLocalHost = (h) => h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
 
@@ -63,7 +68,17 @@ function checkProduction(env, allowedOrigins, baseUrl) {
   return { errors, warnings };
 }
 
-function createApp(env = process.env, { log = console.log } = {}) {
+function createApp(envIn = process.env, { log = console.log } = {}) {
+  let env = envIn;
+  // IdP metadata XML fills in what is not set explicitly (explicit env vars win).
+  const md = env.SAML_IDP_METADATA_FILE ? loadIdpMetadata(env.SAML_IDP_METADATA_FILE) : null;
+  if (md) {
+    env = { ...env };
+    env.SAML_ENTRY_POINT = env.SAML_ENTRY_POINT || md.entryPoint;
+    env.SAML_IDP_CERT = env.SAML_IDP_CERT || md.certs.join(',');
+    env.SAML_IDP_ISSUER = env.SAML_IDP_ISSUER || md.entityId;
+    env.SAML_AUTHN_BINDING = env.SAML_AUTHN_BINDING || md.binding;
+  }
   const required = ['SAML_ENTRY_POINT', 'SAML_IDP_CERT', 'SESSION_SECRET'];
   const missing = required.filter((k) => !env[k]);
   if (missing.length) throw new Error(`Missing env: ${missing.join(', ')}`);
@@ -117,10 +132,15 @@ function createApp(env = process.env, { log = console.log } = {}) {
         callbackUrl: `${baseUrl}/saml/acs`,
         entryPoint: env.SAML_ENTRY_POINT,
         issuer,
-        idpCert: env.SAML_IDP_CERT,
+        // Several certificates (comma separated) are accepted: lets you roll over the IdP signing key.
+        idpCert: env.SAML_IDP_CERT.includes(',') ? env.SAML_IDP_CERT.split(',').map((c) => c.trim()).filter(Boolean) : env.SAML_IDP_CERT,
+        ...(env.SAML_IDP_ISSUER ? { idpIssuer: env.SAML_IDP_ISSUER } : {}), // also checks <Issuer> of the response
+        ...(env.SAML_NAMEID_FORMAT ? { identifierFormat: env.SAML_NAMEID_FORMAT } : {}),
+        acceptedClockSkewMs: Number(env.SAML_CLOCK_SKEW_MS || 5000),
+        ...(env.SAML_AUTHN_BINDING === 'post' ? { authnRequestBinding: 'HTTP-POST' } : {}),
         wantAssertionsSigned: true,
         wantAuthnResponseSigned: false,
-        identifierFormat: null,
+        identifierFormat: null, // overridden by SAML_NAMEID_FORMAT below
         // 'ifPresent': a response that names the request it answers must match one we sent (blocks replay and
         // login CSRF). 'always' also rejects IdP-initiated responses. In-memory: single SSO server instance.
         validateInResponseTo: env.SAML_VALIDATE_IN_RESPONSE_TO || 'ifPresent',
@@ -129,13 +149,21 @@ function createApp(env = process.env, { log = console.log } = {}) {
         const assertionXml = typeof profile.getAssertionXml === 'function' ? profile.getAssertionXml() : '';
         const assertionId = (/<(?:\w+:)?Assertion\b[^>]*\sID="([^"]+)"/.exec(assertionXml) || [])[1];
         if (assertionSeenBefore(assertionId)) return done(new Error('SAML assertion was already used (replay)'));
-        const email = profile.email || profile.nameID;
+        const attr = (names, defaults) => {
+          for (const n of (names ? names.split(',').map((x) => x.trim()) : defaults)) {
+            const v = profile[n];
+            if (v !== undefined && v !== null && v !== '') return String(Array.isArray(v) ? v[0] : v);
+          }
+          return undefined;
+        };
+        const email = attr(env.SAML_EMAIL_ATTR, EMAIL_ATTRS) || profile.nameID;
+        const displayName = attr(env.SAML_NAME_ATTR, NAME_ATTRS);
         resolveHr(profile)
           .then((hr) =>
             done(null, {
               id: profile.nameID,
               email,
-              name: profile.displayName || profile.cn || profile.email || profile.nameID,
+              name: displayName || email,
               ...hr,
             })
           )
@@ -321,6 +349,8 @@ function createApp(env = process.env, { log = console.log } = {}) {
     allowedReturnOrigins: [...allowedOrigins],
     ticketLogin: Boolean(clientSecret),
     cookieSameSite: sameSite,
+    idpMetadataFile: env.SAML_IDP_METADATA_FILE || '',
+    authnBinding: env.SAML_AUTHN_BINDING || 'redirect',
     nacConfigured: Boolean(env.NAC_PRESET || env.NAC_API_URL),
     validateInResponseTo: env.SAML_VALIDATE_IN_RESPONSE_TO || 'ifPresent',
     sessionTtlMin: sessionTtlMs / 60000,
