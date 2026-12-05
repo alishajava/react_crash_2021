@@ -43,6 +43,29 @@ function createLimiter(max, windowMs) {
 const EMAIL_ATTRS = ['email', 'mail', 'emailAddress', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress', 'urn:oid:0.9.2342.19200300.100.1.3'];
 const NAME_ATTRS = ['displayName', 'cn', 'name', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name', 'urn:oid:2.16.840.1.113730.3.1.241', 'urn:oid:2.5.4.3'];
 
+// Express middleware: 401 when not logged in, 403 unless the user is in at least one of the groups.
+function requireGroup(...groups) {
+  return (req, res, next) => {
+    if (!req.isAuthenticated || !req.isAuthenticated()) return res.status(401).json({ error: 'unauthenticated' });
+    const have = (req.user && req.user.groups) || [];
+    if (!groups.some((g) => have.includes(g))) return res.status(403).json({ error: 'forbidden', required: groups });
+    next();
+  };
+}
+
+// ACCESS_RULES='{"/api/admin":["admins"],"/api/report":["hr","admins"]}' -> [{prefix, groups}]
+function parseAccessRules(text) {
+  if (!text) return [];
+  let obj;
+  try { obj = JSON.parse(text); } catch { throw new Error('ACCESS_RULES must be valid JSON'); }
+  return Object.entries(obj).map(([prefix, groups]) => {
+    if (!prefix.startsWith('/') || !Array.isArray(groups) || !groups.length || !groups.every((g) => typeof g === 'string')) {
+      throw new Error(`ACCESS_RULES entry ${prefix}: expected {"/path": ["group", ...]}`);
+    }
+    return { prefix: prefix.replace(/\/+$/, ''), groups };
+  });
+}
+
 const PLACEHOLDER_SECRETS = new Set(['dev-secret-change-me', 'change-me', 'changeme', 'secret']);
 const isLocalHost = (h) => h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
 
@@ -230,6 +253,17 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
   app.use(passport.initialize());
   app.use(passport.session());
 
+  // Group-based access control for any path: every matching rule must pass. Matches whole path segments.
+  const accessRules = parseAccessRules(env.ACCESS_RULES);
+  if (accessRules.length) {
+    app.use((req, res, next) => {
+      const hit = accessRules.filter((r) => req.path === r.prefix || req.path.startsWith(r.prefix + '/'));
+      let i = 0;
+      const step = (err) => (err || i >= hit.length ? next(err) : (() => { const r = hit[i++]; requireGroup(...r.groups)(req, res, (e) => { if (!e && !res.headersSent) step(); }); })());
+      step();
+    });
+  }
+
   // Where to send the user after login: a same-site path, or an absolute URL on an allowed origin.
   function parseReturnTo(v) {
     if (typeof v !== 'string' || !v) return null;
@@ -351,6 +385,7 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
     cookieSameSite: sameSite,
     idpMetadataFile: env.SAML_IDP_METADATA_FILE || '',
     authnBinding: env.SAML_AUTHN_BINDING || 'redirect',
+    accessRules: accessRules.map((r) => `${r.prefix} -> ${r.groups.join('|')}`),
     nacConfigured: Boolean(env.NAC_PRESET || env.NAC_API_URL),
     validateInResponseTo: env.SAML_VALIDATE_IN_RESPONSE_TO || 'ifPresent',
     sessionTtlMin: sessionTtlMs / 60000,
@@ -361,4 +396,4 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
   return app;
 }
 
-module.exports = { createApp };
+module.exports = { createApp, requireGroup };

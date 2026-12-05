@@ -13,6 +13,11 @@
   </init-param>
   <!-- Shared secret (same value as SSO_CLIENT_SECRET on the SSO server).
        Prefer the SSO_CLIENT_SECRET environment variable over writing it here. -->
+  <!-- (선택) 그룹별 접근 제어: "경로=그룹1|그룹2;경로2=그룹" . 해당 그룹이 없으면 403 -->
+  <init-param>
+    <param-name>accessRules</param-name>
+    <param-value>/admin=admins;/report=hr|admins</param-value>
+  </init-param>
   <init-param>
     <param-name>excludePaths</param-name>
     <param-value>/static,/health,/login-failed.jsp</param-value>

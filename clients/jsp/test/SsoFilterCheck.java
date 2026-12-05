@@ -40,6 +40,8 @@ public class SsoFilterCheck {
                 case "getMethod": return method;
                 case "getRequestURI": return uri;
                 case "getContextPath": return "/app";
+                case "getServletPath": { String sp = uri.substring("/app".length()); int sc = sp.indexOf(';'); return sc < 0 ? sp : sp.substring(0, sc); }
+                case "getPathInfo": return null;
                 case "getQueryString": return query;
                 case "getParameter": return params.get(a[0]);
                 case "getHeader": return null;
@@ -69,6 +71,7 @@ public class SsoFilterCheck {
                 case "appBaseUrl": return "http://localhost:8080/";
                 case "clientSecret": return secret;
                 case "excludePaths": return "/static,/health";
+                case "accessRules": return "/admin=admins|hr;/report=hr";
                 default: return null;
             }
         });
@@ -103,5 +106,23 @@ public class SsoFilterCheck {
 
         r = run(f, "GET", "/app/page.jsp", "x=1", none);
         System.out.println("C.chained=" + r.chained);
+
+        // Group rules (the logged-in user comes from current's session; groups are comma-joined)
+        String[][] cases = {
+            {"H", "/app/admin/x.jsp", "employees,admins"},   // in 'admins' -> allowed
+            {"I", "/app/admin/x.jsp", "employees"},          // no group -> 403
+            {"J", "/app/administrator.jsp", "employees"},    // prefix must end at a path boundary -> not covered
+            {"K", "/app/report", "admins"},                  // admins is not enough for /report -> 403
+            {"L", "/app/admin/x.jsp", ""},                   // no groups at all -> 403
+        };
+        for (String[] c : cases) {
+            Sess s2 = new Sess();
+            Map<String, String> u = new HashMap<String, String>();
+            u.put("email", "x@y"); u.put("groups", c[2]);
+            s2.attrs.put(SsoFilter.SESSION_USER, u);
+            current = s2;
+            r = run(f, "GET", c[1], null, none);
+            System.out.println(c[0] + ".chained=" + r.chained + " error=" + r.error);
+        }
     }
 }

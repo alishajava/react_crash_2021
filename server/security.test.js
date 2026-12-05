@@ -89,3 +89,28 @@ test('audit log records login without secrets', async () => {
     assert.ok(!lines.join('\n').includes('topsecret'));
   } finally { server.close(); }
 });
+
+test('ACCESS_RULES: 401 anonymous, 403 wrong group, passes with group; whole-segment match', async () => {
+  const s = await start({ ACCESS_RULES: '{"/api/admin":["admins"],"/api/report":["hr","admins"]}' });
+  try {
+    assert.strictEqual((await s.req('/api/admin/x')).status, 401);
+    await s.req('/saml/login');
+    await s.acs({ ...ATTRS, memberOf: ['employees'] });
+    assert.strictEqual((await s.req('/api/admin/x')).status, 403);
+    assert.strictEqual((await s.req('/api/administrator')).status, 404); // not covered by "/api/admin"
+    assert.strictEqual((await s.req('/api/report')).status, 403);
+    assert.strictEqual((await s.req('/api/me')).status, 200);
+  } finally { s.close(); }
+  const s2 = await start({ ACCESS_RULES: '{"/api/admin":["admins"]}' });
+  try {
+    await s2.req('/saml/login');
+    await s2.acs({ ...ATTRS, memberOf: ['employees', 'admins'] });
+    assert.strictEqual((await s2.req('/api/admin/x')).status, 404); // allowed through to the (absent) handler
+  } finally { s2.close(); }
+});
+
+test('ACCESS_RULES: bad JSON / shape is rejected at startup', () => {
+  assert.throws(() => createApp({ ...baseEnv, ACCESS_RULES: '{' }), /ACCESS_RULES/);
+  assert.throws(() => createApp({ ...baseEnv, ACCESS_RULES: '{"api":["a"]}' }), /ACCESS_RULES/);
+  assert.throws(() => createApp({ ...baseEnv, ACCESS_RULES: '{"/api/a":[]}' }), /ACCESS_RULES/);
+});
