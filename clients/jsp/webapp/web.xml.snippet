@@ -1,0 +1,24 @@
+<!-- Add to WEB-INF/web.xml (Servlet 3.x / Tomcat 8-9). Put the compiled classes in WEB-INF/classes
+     or a jar in WEB-INF/lib. -->
+<filter>
+  <filter-name>SsoFilter</filter-name>
+  <filter-class>com.example.sso.SsoFilter</filter-class>
+  <init-param>
+    <param-name>ssoBaseUrl</param-name>
+    <param-value>https://sso.corp.example</param-value>   <!-- the SSO server (Node SAML SP) -->
+  </init-param>
+  <init-param>
+    <param-name>appBaseUrl</param-name>
+    <param-value>https://app.corp.example</param-value>   <!-- public URL of THIS app, no context path -->
+  </init-param>
+  <!-- Shared secret (same value as SSO_CLIENT_SECRET on the SSO server).
+       Prefer the SSO_CLIENT_SECRET environment variable over writing it here. -->
+  <init-param>
+    <param-name>excludePaths</param-name>
+    <param-value>/static,/health,/login-failed.jsp</param-value>
+  </init-param>
+</filter>
+<filter-mapping>
+  <filter-name>SsoFilter</filter-name>
+  <url-pattern>/*</url-pattern>
+</filter-mapping>

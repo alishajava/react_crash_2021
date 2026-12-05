@@ -13,7 +13,7 @@ function App() {
   }, []);
 
   const login = () => {
-    window.location.href = `/saml/login?next=${encodeURIComponent(window.location.pathname)}`;
+    window.location.href = `/saml/login?returnTo=${encodeURIComponent(window.location.origin + window.location.pathname)}`;
   };
   const logout = async () => {
     await fetch('/api/logout', { method: 'POST', credentials: 'include' });

@@ -1,0 +1,107 @@
+import com.example.sso.SsoFilter;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Proxy;
+import java.util.HashMap;
+import java.util.Map;
+import javax.servlet.FilterChain;
+import javax.servlet.FilterConfig;
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
+import javax.servlet.http.HttpSession;
+
+/** Drives SsoFilter with mock servlet objects against a real SSO server.
+ *  java SsoFilterCheck <ssoBaseUrl> <secret> <validTicket> */
+public class SsoFilterCheck {
+    static class Sess { Map<String, Object> attrs = new HashMap<String, Object>(); boolean valid = true; }
+    static class Result { String redirect; int error; boolean chained; }
+
+    static Sess current; // the browser's session (cookie)
+
+    @SuppressWarnings("unchecked")
+    static <T> T proxy(Class<T> c, InvocationHandler h) {
+        return (T) Proxy.newProxyInstance(c.getClassLoader(), new Class<?>[]{c}, h);
+    }
+
+    static HttpSession sessionProxy(final Sess s) {
+        return proxy(HttpSession.class, (p, m, a) -> {
+            switch (m.getName()) {
+                case "getAttribute": return s.attrs.get(a[0]);
+                case "setAttribute": s.attrs.put((String) a[0], a[1]); return null;
+                case "invalidate": s.valid = false; if (current == s) current = null; return null;
+                default: return null;
+            }
+        });
+    }
+
+    static Result run(SsoFilter f, final String method, final String uri, final String query, final Map<String, String> params) throws Exception {
+        final Result r = new Result();
+        HttpServletRequest req = proxy(HttpServletRequest.class, (p, m, a) -> {
+            switch (m.getName()) {
+                case "getMethod": return method;
+                case "getRequestURI": return uri;
+                case "getContextPath": return "/app";
+                case "getQueryString": return query;
+                case "getParameter": return params.get(a[0]);
+                case "getHeader": return null;
+                case "getSession":
+                    boolean create = a == null || a.length == 0 || (Boolean) a[0];
+                    if (current == null && create) current = new Sess();
+                    return current == null ? null : sessionProxy(current);
+                default: return null;
+            }
+        });
+        HttpServletResponse res = proxy(HttpServletResponse.class, (p, m, a) -> {
+            if (m.getName().equals("sendRedirect")) r.redirect = (String) a[0];
+            if (m.getName().equals("sendError")) r.error = (Integer) a[0];
+            return null;
+        });
+        FilterChain chain = (rq, rs) -> r.chained = true;
+        f.doFilter(req, res, chain);
+        return r;
+    }
+
+    public static void main(String[] a) throws Exception {
+        final String sso = a[0], secret = a[1], ticket = a[2];
+        FilterConfig cfg = proxy(FilterConfig.class, (p, m, args) -> {
+            if (!m.getName().equals("getInitParameter")) return null;
+            switch ((String) args[0]) {
+                case "ssoBaseUrl": return sso;
+                case "appBaseUrl": return "http://localhost:8080/";
+                case "clientSecret": return secret;
+                case "excludePaths": return "/static,/health";
+                default: return null;
+            }
+        });
+        SsoFilter f = new SsoFilter();
+        f.init(cfg);
+        Map<String, String> none = new HashMap<String, String>();
+        Result r;
+
+        r = run(f, "GET", "/app/page.jsp", "x=1", none);
+        System.out.println("A.redirect=" + r.redirect + " chained=" + r.chained);
+
+        r = run(f, "GET", "/app/p.jsp;jsessionid=ABC", null, none);
+        System.out.println("G.redirect=" + r.redirect);
+
+        r = run(f, "POST", "/app/tx.do", null, none);
+        System.out.println("D.error=" + r.error + " chained=" + r.chained);
+
+        r = run(f, "GET", "/app/static/x.js", null, none);
+        System.out.println("F.chained=" + r.chained);
+
+        Map<String, String> bad = new HashMap<String, String>();
+        bad.put("ticket", "bogus");
+        r = run(f, "GET", "/app/page.jsp", "x=1&ticket=bogus", bad);
+        System.out.println("E.redirect=" + r.redirect + " session=" + (current != null));
+
+        Sess before = new Sess(); current = before; // an old anonymous session must not survive login
+        Map<String, String> good = new HashMap<String, String>();
+        good.put("ticket", ticket);
+        r = run(f, "GET", "/app/page.jsp", "x=1&ticket=" + ticket, good);
+        System.out.println("B.redirect=" + r.redirect + " oldSessionInvalidated=" + !before.valid
+                + " user=" + ((Map<?, ?>) current.attrs.get(SsoFilter.SESSION_USER)).get("email"));
+
+        r = run(f, "GET", "/app/page.jsp", "x=1", none);
+        System.out.println("C.chained=" + r.chained);
+    }
+}

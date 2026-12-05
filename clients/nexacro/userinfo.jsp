@@ -1,0 +1,1 @@
+<%@ page contentType="text/xml;charset=UTF-8" trimDirectiveWhitespaces="true" %><%@ page import="java.util.Map,com.example.sso.NexacroXml" %><% @SuppressWarnings("unchecked") Map<String,String> u = (Map<String,String>) session.getAttribute("SSO_USER"); out.print(u == null ? NexacroXml.error(-401, "NOT_LOGGED_IN") : NexacroXml.userDataset(u)); %>

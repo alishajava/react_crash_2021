@@ -1,0 +1,9 @@
+{
+  "name": "sso-vue-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Drop-in SSO helpers for Vue 3 (copy sso.js, useAuth.js, router-guard.js into your app)",
+  "scripts": { "test": "node --test" },
+  "devDependencies": { "vue": "^3.4.0" }
+}

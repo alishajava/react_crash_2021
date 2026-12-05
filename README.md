@@ -102,3 +102,9 @@ in the *ERS Operator* group for `NAC_API_USER`; add the HR values as custom user
 `department`, `title`, `manager`). ERS returns identity groups as GUIDs, so map them to names with `NAC_GROUP_MAP`.
 Limits: ERS only covers ISE *internal* users, not AD/LDAP users — if your users live in AD, put the HR
 fields in the SAML assertion instead (`SAML_ATTR_MAP`).
+
+### Using SSO from Vue, JSP and Nexacro
+
+See [`clients/README.md`](clients/README.md): Vue 3 helpers (`clients/vue`), a Java `SsoFilter` for JSP/Servlet
+(`clients/jsp`) and the Nexacro integration (`clients/nexacro`). The server needs `ALLOWED_RETURN_ORIGINS`
+(and `SSO_CLIENT_SECRET` for JSP/Nexacro); see `server/.env.example`.
