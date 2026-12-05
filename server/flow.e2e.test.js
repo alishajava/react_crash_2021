@@ -32,14 +32,20 @@ test('unsigned / tampered response is rejected', async () => {
   } finally { s.close(); }
 });
 
-test('open-redirect attempts fall back to /', async () => {
+test('bad returnTo is refused with an explanation (no redirect, no open redirect)', async () => {
   const s = await start();
   try {
     for (const bad of ['//evil.com', '/\\evil.com', 'https://evil.com/x', 'javascript:alert(1)']) {
+      const r = await s.req('/saml/login?returnTo=' + encodeURIComponent(bad));
+      assert.strictEqual(r.status, 400, bad);
+      assert.strictEqual(r.headers.get('location'), null, bad);
+      assert.match(await r.text(), /ALLOWED_RETURN_ORIGINS/);
+    }
+    // legacy "next": bad values quietly become "/"
+    for (const bad of ['//evil.com', '/\\evil.com']) {
       const s2 = await start();
-      await s2.req('/saml/login?returnTo=' + encodeURIComponent(bad));
-      const r = await s2.acs(ATTRS);
-      assert.strictEqual(r.headers.get('location'), '/', bad);
+      assert.strictEqual((await s2.req('/saml/login?next=' + encodeURIComponent(bad))).status, 302);
+      assert.strictEqual((await s2.acs(ATTRS)).headers.get('location'), '/', bad);
       s2.close();
     }
   } finally { s.close(); }
@@ -51,10 +57,9 @@ test('absolute returnTo is honored only for allowed origins', async () => {
     await s.req('/saml/login?returnTo=' + encodeURIComponent('http://localhost:8080/app/home?x=1'));
     const r = await s.acs(ATTRS);
     assert.strictEqual(r.headers.get('location'), 'http://localhost:8080/app/home?x=1');
-    const s2 = await start({ ALLOWED_RETURN_ORIGINS: 'http://localhost:8080' });
-    await s2.req('/saml/login?returnTo=' + encodeURIComponent('http://evil.com/'));
-    assert.strictEqual((await s2.acs(ATTRS)).headers.get('location'), '/');
-    s2.close();
+    const refused = await s.req('/saml/login?returnTo=' + encodeURIComponent('http://evil.com/'));
+    assert.strictEqual(refused.status, 400);
+    assert.match(await refused.text(), /http:\/\/localhost:8080/); // lists what is allowed
   } finally { s.close(); }
 });
 
@@ -97,11 +102,41 @@ test('ticket mode: redirect with one-time ticket, verified server-to-server', as
   } finally { s.close(); }
 });
 
-test('ticket verify is disabled without SSO_CLIENT_SECRET, and mode=ticket falls back to cookie', async () => {
+test('ticket mode without SSO_CLIENT_SECRET is refused with a clear message; verify endpoint is disabled', async () => {
   const s = await start({ ALLOWED_RETURN_ORIGINS: 'http://localhost:8080' });
   try {
     assert.strictEqual((await s.req('/api/sso/verify', { method: 'POST' })).status, 404);
-    await s.req('/saml/login?mode=ticket&returnTo=' + encodeURIComponent('http://localhost:8080/app/'));
-    assert.strictEqual((await s.acs(ATTRS)).headers.get('location'), 'http://localhost:8080/app/');
+    const r = await s.req('/saml/login?mode=ticket&returnTo=' + encodeURIComponent('http://localhost:8080/app/'));
+    assert.strictEqual(r.status, 400);
+    assert.match(await r.text(), /SSO_CLIENT_SECRET/);
   } finally { s.close(); }
+});
+
+test('mode=ticket needs an absolute returnTo on an allowed origin', async () => {
+  const s = await start({ SSO_CLIENT_SECRET: 'x' });
+  try {
+    const r = await s.req('/saml/login?mode=ticket&returnTo=/local');
+    assert.strictEqual(r.status, 400);
+    assert.match(await r.text(), /full URL/);
+  } finally { s.close(); }
+});
+
+test("the SP's own origin (APP_URL) is always an allowed returnTo", async () => {
+  const s = await start();
+  try {
+    await s.req('/saml/login?returnTo=' + encodeURIComponent('http://localhost:3000/page?a=1'));
+    assert.strictEqual((await s.acs(ATTRS)).headers.get('location'), 'http://localhost:3000/page?a=1');
+  } finally { s.close(); }
+});
+
+test('startup summary reflects the configuration', async () => {
+  const s = await start({ ALLOWED_RETURN_ORIGINS: 'http://localhost:8081', SSO_CLIENT_SECRET: 'x' });
+  const off = await start();
+  try {
+    const sum = (srv) => srv.server._events.request.locals.summary;
+    assert.deepStrictEqual(sum(s).allowedReturnOrigins.sort(), ['http://localhost:3000', 'http://localhost:8081']);
+    assert.strictEqual(sum(s).ticketLogin, true);
+    assert.strictEqual(sum(off).ticketLogin, false);
+    assert.strictEqual(sum(off).acsUrl, 'http://localhost:3000/saml/acs');
+  } finally { s.close(); off.close(); }
 });

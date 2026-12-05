@@ -27,3 +27,7 @@ test('loadEnv: existing env wins; missing file is fine', () => {
   assert.deepStrictEqual(target, { X: 'shell', Y: 'file' });
   assert.strictEqual(loadEnv(f + '.nope', {}), false);
 });
+
+test('parse: a UTF-8 BOM (added by some editors) does not hide the first variable', () => {
+  assert.deepStrictEqual(parse('\uFEFFAPP_URL=http://localhost:4000\r\nB=2'), { APP_URL: 'http://localhost:4000', B: '2' });
+});

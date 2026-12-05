@@ -34,6 +34,23 @@ JSP / 넥사크로 ──returnTo&mode=ticket──▶ SSO 서버 ──SAML─�
 5. **JSP / 넥사크로용 Tomcat 9**: `clients/jsp/README.md`의 "데모로 시험하기"를 보세요.
    로그인 후 `http://localhost:8081/sso-demo/me.jsp`(JSP), `http://localhost:8081/sso-demo/sso/userinfo.jsp`(넥사크로용 XML).
 
+## 문제 해결
+
+SSO 서버는 시작할 때 **지금 적용 중인 설정**을 출력합니다(`.env`는 시작할 때만 읽으므로 고친 뒤에는 재시작).
+```
+  Allowed return origins ..... http://localhost:3000, http://localhost:8081, http://localhost:4000
+  Ticket login (JSP/Nexacro) . ENABLED
+```
+- `Ticket login ... DISABLED`이면 `server/.env`에 `SSO_CLIENT_SECRET`이 없는 것입니다.
+- 앱의 주소가 `Allowed return origins`에 없으면 `ALLOWED_RETURN_ORIGINS`에 추가해야 합니다.
+
+설정이 잘못된 채 로그인을 시도하면 SSO 서버가 **브라우저 화면에 이유를 직접 보여 줍니다**(HTTP 400).
+- `Login refused: returnTo is not allowed.` → 앱의 주소(origin)를 `ALLOWED_RETURN_ORIGINS`에 추가하고 SSO 서버를 재시작합니다.
+- `Login refused: ticket login (mode=ticket) is disabled ...` → `SSO_CLIENT_SECRET`을 설정하고 재시작합니다.
+
+그 외에: 윈도우 메모장이 `.env`에 붙이는 UTF-8 BOM은 무시하도록 처리되어 있습니다.
+Tomcat 실행 시 `CATALINA_HOME`을 지정하지 않으면 "not defined correctly" 오류가 납니다(`jsp/README.md` 참고).
+
 ## SSO 서버 설정 (`server/.env`)
 
 ```
