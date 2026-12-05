@@ -76,11 +76,11 @@ test('dev NAC: generic and Cisco ISE shapes feed the HR resolver', async () => {
   await new Promise((r) => nac.once('listening', r));
   const base = `http://127.0.0.1:${nac.address().port}`;
   try {
-    const generic = await createHrResolver({ NAC_API_URL: `${base}/api/users/{id}`, NAC_API_TOKEN: 'dev-token' })({ nameID: 'hong@corp.example.com', email: 'hong@corp.example.com' });
+    const generic = await createHrResolver({ NAC_API_URL: `${base}/api/users/{id}`, NAC_API_TOKEN: 'dev-token' })({ nameID: 'hong@corp.example', email: 'hong@corp.example' });
     assert.deepStrictEqual([generic.employeeId, generic.department, generic.groups], ['E1001', '개발팀', ['employees', 'admins']]);
-    const ise = await createHrResolver({ NAC_PRESET: 'cisco-ise', NAC_BASE_URL: base, NAC_API_USER: 'dev', NAC_API_PASSWORD: 'dev', NAC_LOOKUP_KEY: 'email', NAC_STRIP_DOMAIN: 'true' })({ nameID: 'kim@corp.example.com', email: 'kim@corp.example.com' });
+    const ise = await createHrResolver({ NAC_PRESET: 'cisco-ise', NAC_BASE_URL: base, NAC_API_USER: 'dev', NAC_API_PASSWORD: 'dev', NAC_LOOKUP_KEY: 'email', NAC_STRIP_DOMAIN: 'true' })({ nameID: 'kim@corp.example', email: 'kim@corp.example' });
     assert.deepStrictEqual([ise.employeeId, ise.title, ise.groups], ['E1002', '팀장', ['employees', 'hr']]);
-    const bad = await createHrResolver({ NAC_API_URL: `${base}/api/users/{id}`, NAC_API_TOKEN: 'wrong' })({ nameID: 'hong@corp.example.com' });
+    const bad = await createHrResolver({ NAC_API_URL: `${base}/api/users/{id}`, NAC_API_TOKEN: 'wrong' })({ nameID: 'hong@corp.example' });
     assert.strictEqual(bad.hrSource, 'saml'); // 401 -> falls back, login not blocked
   } finally { nac.close(); }
 });
