@@ -1,0 +1,27 @@
+[
+  {
+    "label": "홍길동 / 개발팀 팀장 (Admins)",
+    "email": "hong@corp.example",
+    "displayName": "홍길동",
+    "employeeNumber": "E1001",
+    "department": "개발팀",
+    "title": "팀장",
+    "manager": "kim@corp.example",
+    "memberOf": ["Employees", "Admins"]
+  },
+  {
+    "label": "김영희 / 인사팀 대리 (Employees)",
+    "email": "kim@corp.example",
+    "displayName": "김영희",
+    "employeeNumber": "E2002",
+    "department": "인사팀",
+    "title": "대리",
+    "manager": "park@corp.example",
+    "memberOf": ["Employees"]
+  },
+  {
+    "label": "외부 협력사 (속성 없음)",
+    "email": "guest@partner.example",
+    "displayName": "Guest"
+  }
+]

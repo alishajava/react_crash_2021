@@ -1,0 +1,42 @@
+# SSO 클라이언트: Vue, JSP, 넥사크로
+
+SSO 서버(`server/`, SAML Service Provider) 하나를 모든 앱이 함께 씁니다. IdP에는 **한 번만** 등록하면 되고
+(Entity ID = `APP_URL/saml/metadata`, ACS = `APP_URL/saml/acs`), 각 앱은 SSO 서버하고만 통신합니다.
+
+| 앱 | 로그인 방식 | 폴더 |
+|---|---|---|
+| **Vue 3** (브라우저 SPA) | `/saml/login?returnTo=…`로 이동했다가 돌아온 뒤, 세션 쿠키로 `/api/me` 호출 (CORS + 쿠키 전송) | `vue/` |
+| **JSP / 서블릿** (서버 렌더링) | `SsoFilter`가 SSO 서버로 보내고, 돌아올 때 받은 **1회용 티켓**을 서버끼리 검증한 뒤 자체 HTTP 세션 생성 | `jsp/` |
+| **넥사크로** (HTML5 런타임) | 같은 `SsoFilter`로 보호되는 Java 웹앱이 서비스하고, 넥사크로 폼이 `userinfo.jsp` 데이터셋으로 사용자 정보를 읽음 | `nexacro/` |
+
+```
+Vue (브라우저) ──returnTo──▶ SSO 서버 ──SAML──▶ IdP            세션 쿠키는 SSO 서버에 있음
+JSP / 넥사크로 ──returnTo&mode=ticket──▶ SSO 서버 ──SAML──▶ IdP
+   ◀── 302 returnTo?ticket=… ──   이후  JSP ──POST /api/sso/verify (Bearer 비밀값)──▶ SSO 서버 ──▶ 사용자 정보
+```
+
+## SSO 서버 설정 (`server/.env`)
+
+```
+APP_URL=http://localhost:4000            # SSO 서버 자신의 공개 주소(origin)
+ALLOWED_RETURN_ORIGINS=http://localhost:3000,http://localhost:5173,http://localhost:8080
+                                         # 로그인 후 돌아올 수 있는(returnTo) 앱 주소 + /api 호출을 허용할 주소(CORS)
+SSO_CLIENT_SECRET=<긴 임의 문자열>        # JSP/넥사크로의 티켓 검증을 켭니다. SsoFilter에도 같은 값 설정
+COOKIE_SAMESITE=lax                      # 앱과 SSO 서버가 서로 다른 사이트일 때만 'none' (HTTPS 필요)
+TRUST_PROXY=1                            # HTTPS 리버스 프록시 뒤에 둘 때
+```
+
+- `returnTo`는 같은 사이트의 경로이거나, **origin이 `ALLOWED_RETURN_ORIGINS`에 있는 절대 URL**이어야 합니다.
+  그 외에는 `/`로 대체됩니다(오픈 리다이렉트 방지).
+- "같은 사이트"는 등록 가능한 도메인이 같다는 뜻입니다(`app.corp.example`과 `sso.corp.example`은 같은 사이트, 포트는 무관).
+- 티켓은 1회용이고 60초 뒤 만료되며(`TICKET_TTL_MS`) 서버 메모리에 저장됩니다. 세션도 마찬가지입니다.
+  SSO 서버를 여러 대로 운영하려면 둘 다 공유 저장소(예: Redis)가 필요합니다.
+
+## 검증 범위
+
+- 서버(SAML 로그인 → ACS → 세션, 티켓, CORS, 리다이렉트 검사): SAML 응답에 서명하는 가짜 IdP로 자동 테스트했습니다.
+- Java `SsoClient`, `NexacroXml`, `SsoFilter`: Java 8 수준으로 Servlet 4.0.1에 맞춰 컴파일했고, 실제 서버를 상대로 실행했습니다
+  (필터는 가짜 서블릿 객체로 시험했고, 실제 Tomcat 안에서 돌려 보지는 않았습니다).
+- Vue 도우미: Vue 3 반응성과 가짜 라우터로 단위 테스트했습니다. 실제 Vue 앱 안에서 돌려 보지는 않았습니다.
+- **미검증**: 실제 IdP, 실제 Tomcat/JSP 렌더링, 넥사크로 스튜디오/런타임. 넥사크로 부분은 문서화된
+  `transaction()`과 XML 데이터셋 규칙을 따라 작성했으니, 사용 중인 넥사크로 버전에서 확인해 주세요.
