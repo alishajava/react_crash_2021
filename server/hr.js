@@ -112,7 +112,7 @@ function createHrResolver(rawEnv = process.env) {
     return key;
   }
 
-  // Never throws: a NAC outage must not block login (HR fields are just left as-is).
+  // A NAC outage does not block login (HR fields are left as-is) unless NAC_REQUIRED=true (fail closed).
   return async function resolveHr(samlProfile, lookupKey = defaultKey(samlProfile)) {
     const hr = pick(samlProfile, samlAttrs);
     let source = 'saml';
@@ -121,6 +121,7 @@ function createHrResolver(rawEnv = process.env) {
         Object.assign(hr, await fetchNac(lookupKey)); // NAC wins over SAML
         source = 'saml+nac';
       } catch (err) {
+        if (env.NAC_REQUIRED === 'true') throw new Error(`NAC lookup failed and NAC_REQUIRED=true: ${err.message}`);
         console.warn(`[hr] NAC lookup failed for login; using SAML attributes only: ${err.message}`);
       }
     }
