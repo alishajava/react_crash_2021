@@ -11,11 +11,10 @@ const baseEnv = {
   APP_URL: BASE,
 };
 
-async function start(extra = {}) {
+async function start(extra = {}, jar = {}) {
   const server = createApp({ ...baseEnv, ...extra }).listen(0);
   await new Promise((r) => server.once('listening', r));
   const url = `http://127.0.0.1:${server.address().port}`;
-  const jar = {};
   async function req(path, opts = {}) {
     const headers = { ...(opts.headers || {}) };
     const cookie = Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');
@@ -42,7 +41,7 @@ async function start(extra = {}) {
         }),
       }),
     });
-  return { server, req, acs, close: () => server.close() };
+  return { server, req, acs, jar, close: () => server.close() };
 }
 
 module.exports = { idp, BASE, start };

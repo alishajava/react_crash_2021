@@ -5,6 +5,7 @@ const passport = require('passport');
 const { Strategy: SamlStrategy } = require('@node-saml/passport-saml');
 const { createHrResolver } = require('./hr');
 const { loadIdpMetadata } = require('./idp-metadata');
+const { FileSessionStore } = require('./file-session-store');
 
 const USER_FIELDS = ['id', 'email', 'name', 'employeeId', 'department', 'title', 'manager', 'hrSource'];
 
@@ -87,6 +88,7 @@ function checkProduction(env, allowedOrigins, baseUrl) {
   if (!env.SAML_ENTRY_POINT.startsWith('https://')) warnings.push('SAML_ENTRY_POINT is not https.');
   const plain = [...allowedOrigins].filter((o) => o.startsWith('http://') && !isLocalHost(new URL(o).hostname));
   if (plain.length) warnings.push(`ALLOWED_RETURN_ORIGINS has non-https origins: ${plain.join(', ')}`);
+  if (!env.SESSION_DIR) warnings.push('SESSION_DIR is not set: sessions live in memory and are lost on restart.');
   if (!env.TRUST_PROXY) warnings.push('TRUST_PROXY is not set. Behind an HTTPS reverse proxy set TRUST_PROXY=1 (otherwise Secure cookies and client IPs are wrong).');
   return { errors, warnings };
 }
@@ -124,6 +126,9 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
   const sameSite = (env.COOKIE_SAMESITE || 'lax').toLowerCase();
   const secureCookie = env.NODE_ENV === 'production' || sameSite === 'none';
   const sessionTtlMs = Number(env.SESSION_TTL_MIN || 480) * 60000; // idle timeout (renewed on each request)
+
+  // SESSION_DIR: keep sessions on disk so a restart does not log everyone out (default: in memory).
+  const sessionStore = env.SESSION_DIR ? new FileSessionStore({ dir: env.SESSION_DIR, ttlMs: sessionTtlMs }) : null;
 
   const prod = checkProduction(env, allowedOrigins, baseUrl);
   if (prod.errors.length) throw new Error('Unsafe production configuration:\n- ' + prod.errors.join('\n- '));
@@ -199,6 +204,7 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
   passport.deserializeUser((u, done) => done(null, u));
 
   const app = express();
+  app.get('/healthz', (req, res) => res.set('Cache-Control', 'no-store').json({ status: 'ok' })); // for load balancers / monitors
   if (env.TRUST_PROXY) app.set('trust proxy', Number(env.TRUST_PROXY) || env.TRUST_PROXY);
 
   app.use((req, res, next) => {
@@ -240,6 +246,7 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
 
   app.use(
     session({
+      ...(sessionStore ? { store: sessionStore } : {}),
       name: secureCookie ? '__Host-sso.sid' : 'sso.sid',
       secret: env.SESSION_SECRET,
       resave: false,
@@ -386,6 +393,7 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
     idpMetadataFile: env.SAML_IDP_METADATA_FILE || '',
     authnBinding: env.SAML_AUTHN_BINDING || 'redirect',
     accessRules: accessRules.map((r) => `${r.prefix} -> ${r.groups.join('|')}`),
+    sessionStore: sessionStore ? 'file' : 'memory',
     nacConfigured: Boolean(env.NAC_PRESET || env.NAC_API_URL),
     validateInResponseTo: env.SAML_VALIDATE_IN_RESPONSE_TO || 'ifPresent',
     sessionTtlMin: sessionTtlMs / 60000,
@@ -393,6 +401,7 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
     warnings: prod.warnings,
   };
 
+  app.locals.close = () => sessionStore && sessionStore.close();
   return app;
 }
 

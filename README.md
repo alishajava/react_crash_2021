@@ -121,3 +121,10 @@ ISE에서: Administration → System → Settings → API Settings에서 **ERS (
 [`clients/README.md`](clients/README.md)를 보세요. Vue 3 도우미(`clients/vue`), JSP/서블릿용 Java `SsoFilter`
 (`clients/jsp`), 넥사크로 연동(`clients/nexacro`)이 있습니다. 서버에는 `ALLOWED_RETURN_ORIGINS`
 (JSP/넥사크로는 `SSO_CLIENT_SECRET`도)가 필요합니다. `server/.env.example`을 참고하세요.
+
+## 추가 문서
+
+- 운영 배포 (Windows): [docs/deployment-windows.md](docs/deployment-windows.md), 설정 예시 `server/.env.production.example`
+- 파로스인포(IdP) 요청 체크리스트: [docs/request-pharosinfo.md](docs/request-pharosinfo.md)
+- 지니언스(NAC) 요청 체크리스트: [docs/request-genians.md](docs/request-genians.md)
+- 그룹별 접근 제어: [clients/README.md](clients/README.md#그룹별-접근-제어-권한)

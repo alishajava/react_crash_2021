@@ -76,7 +76,7 @@ test('production refuses weak secrets and localhost IdP, warns about http', () =
   const app = createApp({ ...prod, APP_URL: 'http://sso.corp.com' });
   assert.ok(app.locals.summary.warnings.some((w) => /https/.test(w)));
   assert.ok(app.locals.summary.warnings.some((w) => /TRUST_PROXY/.test(w)));
-  assert.deepStrictEqual(createApp({ ...prod, TRUST_PROXY: '1' }).locals.summary.warnings, []);
+  assert.deepStrictEqual(createApp({ ...prod, TRUST_PROXY: '1', SESSION_DIR: require('node:os').tmpdir() + '/sso-test-sessions' }).locals.summary.warnings, []);
 });
 
 test('audit log records login without secrets', async () => {
