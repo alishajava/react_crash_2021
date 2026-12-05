@@ -31,3 +31,6 @@ clients/**/node_modules
 
 # Dev IdP key pair (generated locally)
 server/dev-idp/.keys.json
+
+# JSP demo build output
+clients/jsp/build/
