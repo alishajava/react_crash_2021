@@ -4,8 +4,8 @@
 const http = require('node:http');
 
 const USERS = {
-  'hong@corp.example.com': { employeeId: 'E1001', department: '개발팀', title: '선임', manager: 'kim@corp.example.com', groups: ['employees', 'admins'] },
-  'kim@corp.example.com': { employeeId: 'E1002', department: '인사팀', title: '팀장', manager: '', groups: ['employees', 'hr'] },
+  'hong@corp.example': { employeeId: 'E1001', department: '개발팀', title: '선임', manager: 'kim@corp.example', groups: ['employees', 'admins'] },
+  'kim@corp.example': { employeeId: 'E1002', department: '인사팀', title: '팀장', manager: '', groups: ['employees', 'hr'] },
 };
 
 function createDevNac({ token = 'dev-token', user = 'dev', password = 'dev', users = USERS } = {}) {
