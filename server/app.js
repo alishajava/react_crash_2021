@@ -6,13 +6,14 @@ const { Strategy: SamlStrategy } = require('@node-saml/passport-saml');
 const { createHrResolver } = require('./hr');
 const { loadIdpMetadata } = require('./idp-metadata');
 const { mergeRepeatedAttributes } = require('./saml-attrs');
+const { createOidc } = require('./oidc');
 const { FileSessionStore } = require('./file-session-store');
 
 const USER_FIELDS = ['id', 'email', 'name', 'employeeId', 'department', 'title', 'manager', 'hrSource'];
 
 // What apps may see: never the SAML session data used for logout.
 function publicUser(user) {
-  const { saml, ...rest } = user; // eslint-disable-line no-unused-vars
+  const { saml, oidc, ...rest } = user; // eslint-disable-line no-unused-vars
   return rest;
 }
 
@@ -89,10 +90,12 @@ function checkProduction(env, allowedOrigins, baseUrl) {
     errors.push('SSO_CLIENT_SECRET must be a random string of at least 24 characters in production.');
   }
   let idpHost = '';
-  try { idpHost = new URL(env.SAML_ENTRY_POINT).hostname; } catch { /* reported by the strategy */ }
-  if (isLocalHost(idpHost)) errors.push('SAML_ENTRY_POINT points to localhost (the dev IdP?). Use the real IdP URL in production.');
+  const idpUrl = env.AUTH_PROTOCOL === 'oidc' ? env.OIDC_ISSUER : env.SAML_ENTRY_POINT;
+  try { idpHost = new URL(idpUrl).hostname; } catch { /* reported when the IdP is first used */ }
+  if (isLocalHost(idpHost)) errors.push('The IdP URL (SAML_ENTRY_POINT / OIDC_ISSUER) points to localhost (a dev IdP?). Use the real IdP URL in production.');
+  if (env.AUTH_PROTOCOL === 'oidc' && env.OIDC_CLIENT_SECRET && env.OIDC_CLIENT_SECRET.length < 16) errors.push('OIDC_CLIENT_SECRET looks too short for production.');
   if (!baseUrl.startsWith('https://')) warnings.push('APP_URL is not https. Session cookies are Secure in production, so login only works over HTTPS.');
-  if (!env.SAML_ENTRY_POINT.startsWith('https://')) warnings.push('SAML_ENTRY_POINT is not https.');
+  if (!idpUrl.startsWith('https://')) errors.push('The IdP URL must be https in production.');
   const plain = [...allowedOrigins].filter((o) => o.startsWith('http://') && !isLocalHost(new URL(o).hostname));
   if (plain.length) warnings.push(`ALLOWED_RETURN_ORIGINS has non-https origins: ${plain.join(', ')}`);
   if (!env.SESSION_DIR) warnings.push('SESSION_DIR is not set: sessions live in memory and are lost on restart.');
@@ -112,12 +115,17 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
     env.SAML_AUTHN_BINDING = env.SAML_AUTHN_BINDING || md.binding;
     env.SAML_LOGOUT_URL = env.SAML_LOGOUT_URL || md.logoutUrl;
   }
-  const required = ['SAML_ENTRY_POINT', 'SAML_IDP_CERT', 'SESSION_SECRET'];
+  const protocol = (env.AUTH_PROTOCOL || 'saml').toLowerCase();
+  if (!['saml', 'oidc'].includes(protocol)) throw new Error(`AUTH_PROTOCOL must be saml or oidc (got ${env.AUTH_PROTOCOL})`);
+  if (protocol === 'oidc' && env.AUTH_PROTOCOL !== 'oidc') env = { ...env, AUTH_PROTOCOL: 'oidc' };
+  const required = protocol === 'oidc' ? ['OIDC_ISSUER', 'OIDC_CLIENT_ID', 'SESSION_SECRET'] : ['SAML_ENTRY_POINT', 'SAML_IDP_CERT', 'SESSION_SECRET'];
   const missing = required.filter((k) => !env[k]);
   if (missing.length) throw new Error(`Missing env: ${missing.join(', ')}`);
 
   const baseUrl = env.APP_URL || 'http://localhost:3000'; // browser-facing origin (CRA proxies /api, /saml)
-  const resolveHr = createHrResolver(env);
+  const oidc = protocol === 'oidc' ? createOidc(env, baseUrl) : null;
+  // OIDC claim names for HR fields (default: employeeNumber, department, title, manager, groups).
+  const resolveHr = createHrResolver(oidc ? { ...env, SAML_ATTR_MAP: JSON.stringify(oidc.claimMap) } : env);
   const issuer = env.SAML_ISSUER || `${baseUrl}/saml/metadata`;
   const audit = (event, fields = {}) =>
     log(`[audit] ${new Date().toISOString()} event=${event} ` + Object.entries(fields).map(([k, v]) => `${k}=${clean(v)}`).join(' '));
@@ -139,7 +147,7 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
   const sessionStore = env.SESSION_DIR ? new FileSessionStore({ dir: env.SESSION_DIR, ttlMs: sessionTtlMs }) : null;
 
   // Single logout (SLO) needs the IdP's logout URL (from the metadata, or SAML_LOGOUT_URL). Off with SAML_SLO=false.
-  const sloEnabled = Boolean(env.SAML_LOGOUT_URL) && env.SAML_SLO !== 'false';
+  const sloEnabled = protocol === 'oidc' ? env.SAML_SLO !== 'false' : Boolean(env.SAML_LOGOUT_URL) && env.SAML_SLO !== 'false';
   const logoutStates = new Map(); // RelayState -> where to send the user once the IdP confirmed the logout
 
   const prod = checkProduction(env, allowedOrigins, baseUrl);
@@ -166,7 +174,7 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
     return false;
   };
 
-  passport.use(
+  if (!oidc) passport.use(
     new SamlStrategy(
       {
         callbackUrl: `${baseUrl}/saml/acs`,
@@ -339,29 +347,76 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
     req.session.returnTo = rt ? rt.url : '/';
     // mode=ticket: for server-side apps (JSP, Nexacro server). They get ?ticket=... and verify it server-to-server.
     req.session.ticketMode = wantsTicket;
+    if (oidc) {
+      return oidc.authUrl(req).then(
+        (url) => res.redirect(url),
+        (err) => {
+          log(`[sso] cannot start OIDC login: ${err.message}`);
+          audit('login_failed', { ip: req.ip, reason: `start: ${err.message}` });
+          res.redirect(addParam(req.session.returnTo, 'sso', 'failed'));
+        }
+      );
+    }
     passport.authenticate('saml')(req, res, next);
   });
 
-  app.post('/saml/acs', limited(limitLogin, 'acs'), (req, res, next) => {
+  // Shared by SAML (ACS) and OIDC (callback): create the session, then send the user back (with a ticket for JSP/Nexacro).
+  function completeLogin(req, res, next, user) {
     const { returnTo = '/', ticketMode = false } = req.session || {};
+    req.logIn(user, { keepSessionInfo: true }, (loginErr) => {
+      if (loginErr) return next(loginErr);
+      delete req.session.returnTo;
+      delete req.session.ticketMode;
+      audit('login_ok', { ip: req.ip, user: user.email, ticket: ticketMode ? 'yes' : 'no' });
+      if (ticketMode) return res.redirect(addParam(returnTo, 'ticket', issueTicket(user)));
+      res.redirect(returnTo);
+    });
+  }
+  const loginFailed = (req, res, reason) => {
+    audit('login_failed', { ip: req.ip, reason });
+    res.redirect(addParam((req.session && req.session.returnTo) || '/', 'sso', 'failed'));
+  };
+
+  if (oidc) {
+    // IdP -> us after login: ?code=...&state=... (the IdP shows the password / OTP screens before this)
+    app.get('/oidc/callback', limited(limitLogin, 'callback'), async (req, res, next) => {
+      try {
+        const { claims, idToken } = await oidc.finish(req);
+        const email = claims.email || claims.preferred_username || claims.sub;
+        const hr = await resolveHr({ ...claims, nameID: email, email });
+        hr.hrSource = hr.hrSource.replace('saml', 'oidc'); // where the HR fields came from: oidc | oidc+nac
+        completeLogin(req, res, next, {
+          id: email,
+          oidc: { idToken }, // only inside the session, to log out at the IdP later; never sent to apps
+          email,
+          name: claims.displayName || claims.name || claims.preferred_username || email,
+          ...hr,
+        });
+      } catch (err) {
+        log(`[sso] OIDC login rejected: ${err.message}`);
+        loginFailed(req, res, err.message);
+      }
+    });
+    // The IdP sends the browser here after it ended its own session (RP-initiated logout).
+    app.get('/oidc/logged-out', (req, res) => {
+      const state = logoutStates.get(req.query.state);
+      if (state) logoutStates.delete(req.query.state);
+      audit('slo_ack', { ip: req.ip });
+      res.redirect(state ? state.returnTo : '/');
+    });
+  }
+
+  if (!oidc) app.post('/saml/acs', limited(limitLogin, 'acs'), (req, res, next) => {
     passport.authenticate('saml', { keepSessionInfo: true }, (err, user) => {
       if (err || !user) {
         if (err) log(`[sso] SAML response rejected: ${err.message}`);
-        audit('login_failed', { ip: req.ip, reason: err ? err.message : 'no user' });
-        return res.redirect(addParam(returnTo, 'sso', 'failed'));
+        return loginFailed(req, res, err ? err.message : 'no user');
       }
-      req.logIn(user, { keepSessionInfo: true }, (loginErr) => {
-        if (loginErr) return next(loginErr);
-        delete req.session.returnTo;
-        delete req.session.ticketMode;
-        audit('login_ok', { ip: req.ip, user: user.email, ticket: ticketMode ? 'yes' : 'no' });
-        if (ticketMode) return res.redirect(addParam(returnTo, 'ticket', issueTicket(user)));
-        res.redirect(returnTo);
-      });
+      completeLogin(req, res, next, user);
     })(req, res, next);
   });
 
-  app.get('/saml/metadata', (req, res) => {
+  if (!oidc) app.get('/saml/metadata', (req, res) => {
     const strategy = passport._strategy('saml');
     res.type('application/xml').send(strategy.generateServiceProviderMetadata(null, null));
   });
@@ -409,12 +464,18 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
       if (err) return next(err);
       req.session.destroy(() => res.redirect(target));
     });
-    audit('logout', { ip: req.ip, user: user.email, slo: sloEnabled && user.saml ? 'yes' : 'no' });
-    if (!sloEnabled || !user.saml) return finish(rt.url);
+    audit('logout', { ip: req.ip, user: user.email, slo: sloEnabled && (user.saml || user.oidc) ? 'yes' : 'no' });
+    if (!sloEnabled || !(user.saml || user.oidc)) return finish(rt.url);
     const now = Date.now();
     for (const [k, v] of logoutStates) if (v.exp < now) logoutStates.delete(k);
     const state = crypto.randomBytes(16).toString('base64url');
     logoutStates.set(state, { returnTo: rt.url, exp: now + 10 * 60000 });
+    if (oidc) {
+      return oidc.endSessionUrl({ idToken: user.oidc && user.oidc.idToken, state }).then(
+        (url) => finish(url || rt.url),
+        (err) => { log(`[sso] could not build the IdP logout URL: ${err.message}`); finish(rt.url); }
+      );
+    }
     passport._strategy('saml').logout({ user: user.saml, query: { RelayState: state } }, (err, url) => {
       if (err) {
         log(`[sso] could not build the IdP logout request: ${err.message}`);
@@ -426,7 +487,7 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
 
   // IdP -> us: the answer to our logout request (user returns here), or an IdP-initiated logout request
   // (e.g. the user logged out in another app). Signatures are checked by the SAML library.
-  app.all(
+  if (!oidc) app.all(
     '/saml/slo',
     limited(limitLogin, 'slo'),
     (req, res, next) => {
@@ -460,9 +521,11 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
 
   app.locals.summary = {
     spOrigin: new URL(baseUrl).origin,
-    entityId: issuer,
-    acsUrl: `${baseUrl}/saml/acs`,
-    idpEntryPoint: env.SAML_ENTRY_POINT,
+    protocol,
+    entityId: oidc ? env.OIDC_CLIENT_ID : issuer,
+    acsUrl: oidc ? oidc.callbackUrl : `${baseUrl}/saml/acs`,
+    idpEntryPoint: oidc ? env.OIDC_ISSUER : env.SAML_ENTRY_POINT,
+    mfaRule: oidc && oidc.mfaRule ? `${oidc.mfaRule.claim}: ${oidc.mfaRule.values.join('|')}` : '',
     allowedReturnOrigins: [...allowedOrigins],
     ticketLogin: Boolean(clientSecret),
     cookieSameSite: sameSite,

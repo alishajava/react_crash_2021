@@ -68,6 +68,47 @@ SSO 서버를 다시 시작(`npm start`)하면 시작 로그의 `IdP SSO URL` �
 - 주의: `/saml/logout` 은 주소만 열면 동작하므로 다른 사이트가 사용자를 로그아웃시키는 링크를 걸 수 있습니다(돌아오는 주소는 허용 목록으로 제한됨). 보안 영향은 작지만 알아 두세요.
 - 개발용 가짜 IdP(`npm run dev-idp`)는 로그아웃 연동이 없어서 `/saml/logout` 이 우리 세션만 끝냅니다.
 
+## 4-1. OIDC로 연결하기 + OTP(MFA)
+
+사내 IdP가 OIDC(OpenID Connect)를 쓰면 같은 SSO 서버를 `AUTH_PROTOCOL=oidc` 로 바꿔 쓸 수 있습니다. SAML 설정은 그대로 두어도 됩니다(둘 중 하나만 사용). 앱(React/Vue/JSP/Nexacro) 쪽은 바꿀 것이 없습니다.
+이 저장소의 realm 파일에 OIDC 클라이언트(`sso-server`)가 이미 들어 있습니다.
+
+`server\.env` 를 아래처럼 바꾸고 SSO 서버를 재시작합니다. (SAML 줄 `SAML_*` 은 지우거나 `#` 처리해도, 그대로 둬도 됩니다.)
+
+```
+AUTH_PROTOCOL=oidc
+OIDC_ISSUER=http://localhost:8180/realms/sso-demo
+OIDC_CLIENT_ID=sso-server
+OIDC_CLIENT_SECRET=dev-oidc-secret-change-me-1234
+APP_URL=http://localhost:3000
+SESSION_SECRET=dev-secret-change-me
+```
+
+시작 로그에 `Protocol ... OIDC`, `IdP issuer ...` 가 보이면 됩니다. 로그인/로그아웃 주소(`/saml/login`, `/saml/logout`)는 SAML 때와 **같습니다**(앱 쪽 변경 없음).
+이메일·이름·사번·부서·직급·그룹은 토큰의 클레임(`email`, `displayName`/`name`, `employeeNumber`, `department`, `title`, `groups`)에서 가져옵니다. 이름이 다르면 `OIDC_ATTR_MAP`(JSON)으로 맞춥니다.
+
+### OTP(MFA)
+
+- OTP 입력 화면은 **Keycloak(IdP)이 보여 줍니다.** 우리 서버가 만들 것은 없습니다.
+- 이 realm 은 **단계 인증(step-up)** 으로 구성되어 있습니다. 로그인 요청에 `acr_values=mfa` 가 있으면 비밀번호 뒤에 OTP 를 요구하고, 토큰의 `acr` 클레임이 `mfa` 로 옵니다.
+  `.env` 에 아래를 추가하면 우리 서버가 OTP를 요구하고 **토큰으로 OTP를 거쳤는지 확인**합니다. 확인이 실패하면 로그인을 거부합니다.
+  ```
+  OIDC_ACR_VALUES=mfa
+  OIDC_REQUIRE_MFA=acr:mfa
+  ```
+- 개발용 OTP: 사용자 `hong` 에게 OTP가 미리 등록되어 있습니다. 휴대폰의 인증 앱(Google Authenticator 등)에서 "키 직접 입력", 시간 기반, 6자리로 아래 키를 등록하세요.
+  `ONZW6ZDFNVXW65DQONSWG4TFOQYTEMZU` (개발용 공개 키입니다. 운영에서는 절대 쓰지 마세요)
+- `kim` 에게는 OTP가 없어서, MFA를 켠 상태로 로그인하면 Keycloak 이 OTP 등록 화면을 먼저 보여 줍니다(앱 등록 후 진행).
+- `OIDC_ACR_VALUES` 없이 `OIDC_REQUIRE_MFA` 만 두면 OTP를 요청하지 않으므로 항상 거부됩니다. 둘을 같이 쓰세요.
+- 주의: 이 realm 에서 **SAML 로그인에는 OTP가 적용되지 않습니다**(SAML은 `acr_values` 를 보내지 않음). OTP가 필요한 곳은 OIDC로 쓰세요.
+- Keycloak 은 `amr` 클레임을 기본으로 보내지 않습니다. IdP 업체 제품이 `amr`(예: `["pwd","otp"]`)를 보내면 `OIDC_REQUIRE_MFA=amr:otp` 로 확인할 수 있습니다(이 경우는 가짜 IdP 테스트로만 확인했습니다).
+- MFA를 어떻게 확인할지 아직 모르면 `OIDC_REQUIRE_MFA` 는 비워 두세요. 그러면 "OTP를 강제하는 것은 IdP"라는 전제로 동작합니다.
+
+### OIDC 로그아웃
+
+`/saml/logout?returnTo=...` 를 열면 우리 세션을 끝내고 Keycloak 로그인도 끝낸 뒤(`id_token_hint` 사용) 돌아옵니다. 돌아올 주소는 realm 클라이언트의 `post.logout.redirect.uris`(`http://localhost:3000/oidc/logged-out`)에 등록되어 있어야 합니다.
+IdP 쪽에서 시작된 로그아웃(백채널)은 이 서버가 아직 처리하지 않습니다. 필요하면 알려 주세요.
+
 ## 5. 설정이 어떻게 연결되어 있나 (직접 만들 때 참고)
 
 Keycloak 관리 화면에서 realm 을 직접 만들 때의 핵심 설정입니다.

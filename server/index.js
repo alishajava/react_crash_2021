@@ -9,8 +9,10 @@ const server = app.listen(port, () => {
   console.log(`SAML SP listening on :${port}`);
   console.log('Settings in use (restart this server after editing server/.env):');
   console.log(`  SP origin (APP_URL) ........ ${c.spOrigin}`);
-  console.log(`  ACS URL / Entity ID ........ ${c.acsUrl}  |  ${c.entityId}`);
-  console.log(`  IdP SSO URL ................ ${c.idpEntryPoint}`);
+  console.log(`  Protocol ................... ${c.protocol.toUpperCase()}`);
+  console.log(`  ${c.protocol === 'oidc' ? 'Callback URL / Client ID ..' : 'ACS URL / Entity ID ........'} ${c.acsUrl}  |  ${c.entityId}`);
+  console.log(`  ${c.protocol === 'oidc' ? 'IdP issuer ................. ' : 'IdP SSO URL ................ '}${c.idpEntryPoint}`);
+  if (c.protocol === 'oidc') console.log(`  MFA check on token ......... ${c.mfaRule || 'none (the IdP alone enforces MFA)'}`);
   console.log(`  Allowed return origins ..... ${c.allowedReturnOrigins.join(', ')}`);
   console.log(`  Ticket login (JSP/Nexacro) . ${c.ticketLogin ? 'ENABLED' : 'DISABLED - set SSO_CLIENT_SECRET to enable'}`);
   console.log(`  Cookie SameSite ............ ${c.cookieSameSite}`);

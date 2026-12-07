@@ -33,6 +33,22 @@
 10. **테스트 계정** 2~3개 (일반 사용자 / 관리자 / 부서가 다른 사용자) 와 **개발·운영 환경 구분**
 11. IdP가 **IdP-initiated(포털에서 바로 진입)** 도 쓰는지 — 쓰면 `SAML_VALIDATE_IN_RESPONSE_TO=ifPresent`(기본) 유지
 
+## 2-1. OIDC(OpenID Connect)로 받는 경우
+
+IdP 가 OIDC 를 쓰면 위 SAML 항목 대신 아래를 받습니다. (`AUTH_PROTOCOL=oidc`)
+
+1. **Issuer 주소** (`https://.../realms/...` 형태, 뒤에 `/.well-known/openid-configuration` 이 열리는 주소) → `OIDC_ISSUER`
+2. **Client ID / Client Secret** → `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`
+3. **Redirect URI 등록**: 우리 쪽 주소 `<APP_URL>/oidc/callback`, 로그아웃 후 돌아올 주소 `<APP_URL>/oidc/logged-out` 를 IdP 에 등록 요청
+4. **PKCE(S256) 허용** 여부, Authorization Code 방식 허용 여부
+5. **토큰에 들어오는 클레임 이름**: 이메일, 이름, 사번, 부서, 직급, 그룹 (다르면 `OIDC_ATTR_MAP`)
+6. **MFA(OTP) 정책**
+   - OTP를 IdP가 모든 로그인에 강제하는지, 특정 요청(`acr_values`)일 때만인지
+   - 토큰에 OTP 사용 여부가 담기는지: `amr` 클레임(`otp` 등) 또는 `acr` 클레임(값 이름)
+   - → 값이 있으면 `OIDC_REQUIRE_MFA=amr:otp` 또는 `acr:값` 으로 우리 서버가 확인 가능
+7. **로그아웃**: `end_session_endpoint` 지원 여부, 백채널 로그아웃 지원 여부
+8. 토큰 서명 키 교체 방식(JWKS 자동 갱신 여부), 개발/운영 환경 분리
+
 ## 3. 받은 뒤 확인 순서
 
 1. `server/.env` 에 값을 넣고 서버 시작 → 콘솔 `Settings in use` 의 IdP SSO URL 확인
