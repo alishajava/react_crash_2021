@@ -4,8 +4,8 @@
 const http = require('node:http');
 
 const USERS = {
-  'hong@corp.example': { employeeId: 'E1001', department: '개발팀', title: '선임', manager: 'kim@corp.example', groups: ['employees', 'admins'] },
-  'kim@corp.example': { employeeId: 'E1002', department: '인사팀', title: '팀장', manager: '', groups: ['employees', 'hr'] },
+  'hong@corp.example': { name: '홍길동', employeeId: 'E1001', department: '개발팀', title: '선임', manager: 'kim@corp.example', groups: ['employees', 'admins'] },
+  'kim@corp.example': { name: '김영희', employeeId: 'E1002', department: '인사팀', title: '팀장', manager: '', groups: ['employees', 'hr'] },
 };
 
 function createDevNac({ token = 'dev-token', user = 'dev', password = 'dev', users = USERS } = {}) {
@@ -15,6 +15,9 @@ function createDevNac({ token = 'dev-token', user = 'dev', password = 'dev', use
     const basic = 'Basic ' + Buffer.from(`${user}:${password}`).toString('base64');
     if (auth !== `Bearer ${token}` && auth !== basic) return json(401, { error: 'unauthorized' });
     const url = new URL(req.url, 'http://x');
+    if (url.pathname === '/api/users') { // full list (for the HR sync scheduler): { items: [...] }
+      return json(200, { items: Object.entries(users).map(([email, v]) => ({ email, ...v })) });
+    }
     let m = /^\/api\/users\/(.+)$/.exec(url.pathname);
     if (m) {
       const u = users[decodeURIComponent(m[1])];
