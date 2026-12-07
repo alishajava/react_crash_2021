@@ -361,8 +361,17 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
   });
 
   // Shared by SAML (ACS) and OIDC (callback): create the session, then send the user back (with a ticket for JSP/Nexacro).
+  // LOGIN_ALLOWED_GROUPS=Employees : only users in one of these groups may use SSO (e.g. employees only;
+  // business partners use each app's own ID/password login). Group names match exactly.
+  const allowedLoginGroups = (env.LOGIN_ALLOWED_GROUPS || '').split(',').map((g) => g.trim()).filter(Boolean);
   function completeLogin(req, res, next, user) {
     const { returnTo = '/', ticketMode = false } = req.session || {};
+    if (allowedLoginGroups.length && !(user.groups || []).some((g) => allowedLoginGroups.includes(g))) {
+      audit('login_denied', { ip: req.ip, user: user.email, reason: 'not in LOGIN_ALLOWED_GROUPS' });
+      delete req.session.returnTo;
+      delete req.session.ticketMode;
+      return res.redirect(addParam(returnTo, 'sso', 'denied'));
+    }
     req.logIn(user, { keepSessionInfo: true }, (loginErr) => {
       if (loginErr) return next(loginErr);
       delete req.session.returnTo;
@@ -534,6 +543,7 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
     accessRules: accessRules.map((r) => `${r.prefix} -> ${r.groups.join('|')}`),
     sessionStore: sessionStore ? 'file' : 'memory',
     singleLogout: sloEnabled,
+    loginAllowedGroups: allowedLoginGroups,
     nacConfigured: Boolean(env.NAC_PRESET || env.NAC_API_URL),
     validateInResponseTo: env.SAML_VALIDATE_IN_RESPONSE_TO || 'ifPresent',
     sessionTtlMin: sessionTtlMs / 60000,

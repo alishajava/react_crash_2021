@@ -60,6 +60,15 @@ test('Java SsoFilter (mock servlet objects) against the real server', { skip: (!
     assert.ok(stdout.includes('B.redirect=/app/page.jsp?x=1 oldSessionInvalidated=true user=kim@corp.com'), stdout);
     assert.ok(stdout.includes('C.chained=true'), stdout);
     assert.ok(stdout.includes(`N.redirect=${base}/saml/logout?returnTo=${q('http://localhost:8080/app/')} invalidated=true`), stdout);
+    assert.ok(stdout.includes('P.redirect=/app/login.jsp?returnTo=%2Fapp%2Fpage.jsp%3Fx%3D1'), stdout);
+    assert.ok(stdout.includes('Q.chained=true'), stdout);
+    assert.ok(stdout.includes(`R.redirect=${base}/saml/login?mode=ticket&returnTo=${q('http://localhost:8080/app/page.jsp?x=1')}`), stdout);
+    assert.ok(stdout.includes(`S.redirect=${base}/saml/login?mode=ticket&returnTo=${q('http://localhost:8080/app/')}`), stdout); // //evil.com refused
+    assert.ok(stdout.includes(`T.redirect=${base}/saml/login?mode=ticket&returnTo=${q('http://localhost:8080/app/')}`), stdout); // outside the app
+    assert.ok(stdout.includes('U.chained=true'), stdout);
+    assert.ok(stdout.includes('V.chained=false error=403'), stdout);
+    assert.ok(stdout.includes('W.chained=true error=0'), stdout);
+    assert.ok(stdout.includes('X.error=401'), stdout);
     assert.ok(stdout.includes('H.chained=true error=0'), stdout);
     assert.ok(stdout.includes('I.chained=false error=403'), stdout);
     assert.ok(stdout.includes('J.chained=true error=0'), stdout);

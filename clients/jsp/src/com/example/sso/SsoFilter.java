@@ -29,6 +29,12 @@ public class SsoFilter implements Filter {
     private SsoClient client;
     private String appBaseUrl;
     private String logoutPath = "/sso/logout";
+    /** Where the "employee SSO login" button points to (the filter redirects it to the SSO server). */
+    private String ssoLoginPath = "/sso/login";
+    /** Optional own login page (employee SSO button + partner ID/password form). Unset: go straight to SSO. */
+    private String loginPage;
+    /** Optional session attribute set by the app's own (partner) login. Its presence counts as logged in. */
+    private String localAuthAttribute;
     private final List<String> excludes = new ArrayList<String>();
     /** path prefix -> groups (any one is enough). From init-param accessRules: "/admin=admins|hr;/report=hr". */
     private final Map<String, List<String>> rules = new java.util.LinkedHashMap<String, List<String>>();
@@ -48,6 +54,12 @@ public class SsoFilter implements Filter {
         }
         String lp = cfg.getInitParameter("logoutPath");
         if (lp != null && !lp.trim().isEmpty()) logoutPath = lp.trim();
+        String sl = cfg.getInitParameter("ssoLoginPath");
+        if (sl != null && !sl.trim().isEmpty()) ssoLoginPath = sl.trim();
+        String lg = cfg.getInitParameter("loginPage");
+        if (lg != null && !lg.trim().isEmpty()) loginPage = lg.trim();
+        String la = cfg.getInitParameter("localAuthAttribute");
+        if (la != null && !la.trim().isEmpty()) localAuthAttribute = la.trim();
         String ar = cfg.getInitParameter("accessRules");
         if (ar != null) {
             for (String rule : ar.split(";")) {
@@ -78,6 +90,15 @@ public class SsoFilter implements Filter {
             res.sendRedirect(client.logoutUrl(appBaseUrl + req.getContextPath() + "/"));
             return;
         }
+        // The "employee SSO login" button: go to the SSO server and come back to returnTo (a path inside this app).
+        if (path.equals(ssoLoginPath)) {
+            res.sendRedirect(client.loginUrl(appBaseUrl + safeLocalPath(req.getParameter("returnTo"), req.getContextPath())));
+            return;
+        }
+        if (loginPage != null && path.equals(loginPage)) { // the login page itself is always reachable
+            chain.doFilter(rq, rs);
+            return;
+        }
         for (String p : excludes) {
             if (path.startsWith(p)) {
                 chain.doFilter(rq, rs);
@@ -90,6 +111,16 @@ public class SsoFilter implements Filter {
             @SuppressWarnings("unchecked")
             Map<String, String> u = (Map<String, String>) session.getAttribute(SESSION_USER);
             if (!allowed(path, u)) {
+                res.sendError(HttpServletResponse.SC_FORBIDDEN, "Not in a required group");
+                return;
+            }
+            chain.doFilter(rq, rs);
+            return;
+        }
+
+        // Partner who logged in with the app's own ID/password: has no groups, so group rules keep them out.
+        if (session != null && localAuthAttribute != null && session.getAttribute(localAuthAttribute) != null) {
+            if (!allowed(path, new java.util.HashMap<String, String>())) {
                 res.sendError(HttpServletResponse.SC_FORBIDDEN, "Not in a required group");
                 return;
             }
@@ -120,7 +151,28 @@ public class SsoFilter implements Filter {
             res.sendError(HttpServletResponse.SC_UNAUTHORIZED);
             return;
         }
+        if (loginPage != null) {
+            res.sendRedirect(req.getContextPath() + loginPage + "?returnTo=" + enc(selfPath(req)));
+            return;
+        }
         res.sendRedirect(client.loginUrl(appBaseUrl + selfPath(req)));
+    }
+
+    /** A path inside this app (starts with the context path, no scheme/host); anything else becomes the app home. */
+    static String safeLocalPath(String v, String contextPath) {
+        String home = contextPath + "/";
+        if (v == null || v.isEmpty() || !v.startsWith("/") || v.startsWith("//") || v.indexOf('\\') >= 0) return home;
+        for (int i = 0; i < v.length(); i++) if (v.charAt(i) < 0x20) return home;
+        if (contextPath.length() > 0 && !(v.equals(contextPath) || v.startsWith(contextPath + "/") || v.startsWith(contextPath + "?"))) return home;
+        return v;
+    }
+
+    private static String enc(String s) {
+        try {
+            return java.net.URLEncoder.encode(s, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** True when no rule matches the path, or the user is in at least one group of every matching rule. */

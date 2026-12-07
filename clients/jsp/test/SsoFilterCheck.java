@@ -62,6 +62,8 @@ public class SsoFilterCheck {
         return r;
     }
 
+    static boolean hybrid = false;
+
     public static void main(String[] a) throws Exception {
         final String sso = a[0], secret = a[1], ticket = a[2];
         FilterConfig cfg = proxy(FilterConfig.class, (p, m, args) -> {
@@ -72,6 +74,8 @@ public class SsoFilterCheck {
                 case "clientSecret": return secret;
                 case "excludePaths": return "/static,/health";
                 case "accessRules": return "/admin=admins|hr;/report=hr";
+                case "loginPage": return hybrid ? "/login.jsp" : null;
+                case "localAuthAttribute": return hybrid ? "LOCAL_USER" : null;
                 default: return null;
             }
         });
@@ -110,6 +114,39 @@ public class SsoFilterCheck {
         Sess so = new Sess(); current = so;
         r = run(f, "GET", "/app/sso/logout", null, none);
         System.out.println("N.redirect=" + r.redirect + " invalidated=" + !so.valid);
+
+        // Hybrid mode: own login page (employee SSO button + partner form), partners marked by session attribute LOCAL_USER
+        hybrid = true;
+        SsoFilter h = new SsoFilter();
+        h.init(cfg);
+        current = null;
+        r = run(h, "GET", "/app/page.jsp", "x=1", none);
+        System.out.println("P.redirect=" + r.redirect);
+        r = run(h, "GET", "/app/login.jsp", null, none);
+        System.out.println("Q.chained=" + r.chained);
+        Map<String, String> rt = new HashMap<String, String>();
+        rt.put("returnTo", "/app/page.jsp?x=1");
+        r = run(h, "GET", "/app/sso/login", "returnTo=/app/page.jsp?x=1", rt);
+        System.out.println("R.redirect=" + r.redirect);
+        rt.put("returnTo", "//evil.com/x");
+        r = run(h, "GET", "/app/sso/login", null, rt);
+        System.out.println("S.redirect=" + r.redirect);
+        rt.put("returnTo", "/other/page");
+        r = run(h, "GET", "/app/sso/login", null, rt);
+        System.out.println("T.redirect=" + r.redirect);
+        Sess partner = new Sess();
+        partner.attrs.put("LOCAL_USER", "partner1");
+        current = partner;
+        r = run(h, "GET", "/app/page.jsp", null, none);
+        System.out.println("U.chained=" + r.chained);
+        r = run(h, "GET", "/app/admin/x.jsp", null, none);
+        System.out.println("V.chained=" + r.chained + " error=" + r.error);
+        r = run(h, "POST", "/app/tx.do", null, none);
+        System.out.println("W.chained=" + r.chained + " error=" + r.error);
+        current = null;
+        r = run(h, "POST", "/app/tx.do", null, none);
+        System.out.println("X.error=" + r.error);
+        hybrid = false;
 
         // Group rules (the logged-in user comes from current's session; groups are comma-joined)
         String[][] cases = {

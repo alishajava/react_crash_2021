@@ -152,3 +152,22 @@ test('single logout: bad returnTo refused; without IdP logout URL only the local
     assert.match(bad.headers.get('location'), /logout_failed/); // unsigned/garbage message rejected, no 500
   } finally { s2.close(); }
 });
+
+test('LOGIN_ALLOWED_GROUPS: employees may use SSO, others are refused with sso=denied (no session)', async () => {
+  const s = await start({ LOGIN_ALLOWED_GROUPS: 'Employees' });
+  try {
+    await s.req('/saml/login?returnTo=%2Fhome');
+    const no = await s.acs({ ...ATTRS, memberOf: ['Partners'] });
+    assert.strictEqual(no.headers.get('location'), '/home?sso=denied');
+    assert.strictEqual((await s.req('/api/me')).status, 401);
+    const none = await s.acs({ ...ATTRS }); // no groups at all
+    assert.match(none.headers.get('location'), /sso=denied/);
+  } finally { s.close(); }
+  const s2 = await start({ LOGIN_ALLOWED_GROUPS: 'Employees, Staff' });
+  try {
+    await s2.req('/saml/login?returnTo=%2Fhome');
+    const ok = await s2.acs({ ...ATTRS, memberOf: ['Staff'] });
+    assert.strictEqual(ok.headers.get('location'), '/home');
+    assert.strictEqual((await s2.req('/api/me')).status, 200);
+  } finally { s2.close(); }
+});

@@ -103,3 +103,12 @@ IdP가 로그아웃 연동을 지원하면(메타데이터에 로그아웃 주�
 | Nexacro | 화면에서 `ds_user.getColumn(0,"groups")` 로 메뉴를 숨기고, 거래(서버 JSP)는 위 JSP `accessRules` 로 보호 | 서버가 최종 판단 |
 
 규칙: 그룹 이름은 대소문자까지 정확히 일치해야 하며(NAC 그룹이 GUID이면 `NAC_GROUP_MAP` 으로 이름 변환), 여러 규칙이 겹치면 모두 통과해야 합니다.
+
+## 임직원은 SSO, 사업·협력사는 개별 로그인
+
+- **SSO 서버**: `.env` 에 `LOGIN_ALLOWED_GROUPS=Employees` (쉼표로 여러 그룹). 이 그룹이 없는 사용자는 SSO 로그인이 거부되고 앱으로 `?sso=denied` 와 함께 돌려보내집니다(세션 생성 없음, 감사 로그 `login_denied`).
+  Keycloak 에서 임직원만 `Employees` 그룹(토큰의 `groups`)에 들어 있어야 합니다. 협력사는 Keycloak 계정이 없거나 이 그룹이 없어야 합니다.
+- **JSP**: 로그인 페이지에 "임직원 SSO"와 "협력사 아이디/비밀번호"를 같이 보여 주는 예제가 `clients/jsp/examples/hybrid/` 에 있습니다 (필터 `loginPage`, `localAuthAttribute`).
+- **Vue / React**: 로그인 화면에 SSO 버튼과 앱 자체 로그인 폼을 같이 두고, 앱 자체 로그인 사용자는 앱이 따로 관리합니다. SSO 결과 `?sso=denied` 를 받으면 "임직원 전용" 안내를 보여 주세요(React 예제에 반영).
+- **Nexacro**: 로그인 화면에서 임직원/협력사를 선택하게 하고, 협력사 거래는 서버(JSP)의 앱 자체 로그인 세션으로 보호합니다.
+- 협력사 계정의 비밀번호 정책(해시 저장, 실패 횟수 제한, 변경 주기)은 각 앱의 책임입니다.

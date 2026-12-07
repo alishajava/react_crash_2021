@@ -18,6 +18,7 @@ const server = app.listen(port, () => {
   console.log(`  Cookie SameSite ............ ${c.cookieSameSite}`);
   console.log(`  Single logout (SLO) ........ ${c.singleLogout ? "ENABLED" : "disabled (no IdP logout URL)"}`);
   console.log(`  Session store .............. ${c.sessionStore} (idle timeout ${c.sessionTtlMin} min)`);
+  if (c.loginAllowedGroups.length) console.log(`  SSO allowed groups ......... ${c.loginAllowedGroups.join(', ')} (others are refused)`);
   if (c.accessRules.length) console.log(`  Access rules ............... ${c.accessRules.join('; ')}`);
   console.log(`  NAC (HR info) lookup ....... ${c.nacConfigured ? 'configured' : 'not configured (SAML attributes only)'}`);
   for (const w of c.warnings) console.warn(`  WARNING: ${w}`);

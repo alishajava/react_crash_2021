@@ -22,7 +22,9 @@ function App() {
 
   if (auth.loading) return <div className="App">Loading…</div>;
 
-  const failed = new URLSearchParams(window.location.search).get('sso') === 'failed';
+  const ssoResult = new URLSearchParams(window.location.search).get('sso');
+  const failed = ssoResult === 'failed';
+  const denied = ssoResult === 'denied';
 
   return (
     <div className="App">
@@ -49,6 +51,7 @@ function App() {
         ) : (
           <>
             {failed && <p role="alert">SSO login failed. Please try again.</p>}
+            {denied && <p role="alert">SSO is for employees only. Business partners: use your own ID and password.</p>}
             <button onClick={login}>Sign in with SSO</button>
           </>
         )}
