@@ -98,6 +98,7 @@ function checkProduction(env, allowedOrigins, baseUrl) {
   if (!idpUrl.startsWith('https://')) errors.push('The IdP URL must be https in production.');
   const plain = [...allowedOrigins].filter((o) => o.startsWith('http://') && !isLocalHost(new URL(o).hostname));
   if (plain.length) warnings.push(`ALLOWED_RETURN_ORIGINS has non-https origins: ${plain.join(', ')}`);
+  if (!(env.LOGIN_ALLOWED_GROUPS || '').trim()) warnings.push('LOGIN_ALLOWED_GROUPS is not set: any account the IdP authenticates can use SSO. To keep partners out, set it to the employee group (e.g. Employees).');
   if (!env.SESSION_DIR) warnings.push('SESSION_DIR is not set: sessions live in memory and are lost on restart.');
   if (!env.TRUST_PROXY) warnings.push('TRUST_PROXY is not set. Behind an HTTPS reverse proxy set TRUST_PROXY=1 (otherwise Secure cookies and client IPs are wrong).');
   return { errors, warnings };
