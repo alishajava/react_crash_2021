@@ -7,7 +7,8 @@
     "start": "node index.js",
     "test": "node --test",
     "dev-idp": "node dev-idp/index.js",
-    "dev-nac": "node dev-nac.js"
+    "dev-nac": "node dev-nac.js",
+    "check-idp": "node oidc-check.js"
   },
   "dependencies": {
     "@node-saml/passport-saml": "^5.1.1",

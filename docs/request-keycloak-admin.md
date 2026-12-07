@@ -94,3 +94,15 @@ Keycloak 서버 인증서가 사설 CA 이면 CA 파일을 받아 `NODE_EXTRA_CA
 2. `.env` 설정 후 서버 시작 → 로그 `Protocol ... OIDC`, `IdP issuer ...`
 3. `<APP_URL>/saml/login` 접속 → Keycloak 로그인 → OTP → 돌아옴 → `/api/me` 확인
 4. `<APP_URL>/saml/logout` → Keycloak 로그인이 같이 끝나는지 확인
+
+
+## 연동 점검 스크립트 (업체 환경이 준비되면)
+Keycloak 업체의 개발/검증 환경 주소(issuer)를 받으면 아래 한 줄로 기본 상태를 점검합니다. GET 요청만 보내며 아무것도 바꾸지 않습니다.
+
+```
+cd server
+node oidc-check.js https://<업체 Keycloak>/realms/<realm> --claims employeeNumber,department,groups
+```
+- 확인 항목: HTTPS, 디스커버리 문서, issuer 일치, 인증/토큰/로그아웃 주소, PKCE(S256), `client_secret_post`, 서명키(JWKS), 시계 오차, Back-channel logout 광고 여부
+- `[FAIL]` 이 있으면 먼저 업체에 알려 주세요. 사내 인증서 오류면 `NODE_EXTRA_CA_CERTS=<사내 CA 파일>` 을 설정하세요.
+- 이 점검은 **실제 로그인 한 번을 대신하지 못합니다.** 사번/그룹 클레임 이름과 값은 실제 토큰으로 확인해야 합니다.
