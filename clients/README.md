@@ -112,3 +112,19 @@ IdP가 로그아웃 연동을 지원하면(메타데이터에 로그아웃 주�
 - **Vue / React**: 로그인 화면에 SSO 버튼과 앱 자체 로그인 폼을 같이 두고, 앱 자체 로그인 사용자는 앱이 따로 관리합니다. SSO 결과 `?sso=denied` 를 받으면 "임직원 전용" 안내를 보여 주세요(React 예제에 반영).
 - **Nexacro**: 로그인 화면에서 임직원/협력사를 선택하게 하고, 협력사 거래는 서버(JSP)의 앱 자체 로그인 세션으로 보호합니다.
 - 협력사 계정의 비밀번호 정책(해시 저장, 실패 횟수 제한, 변경 주기)은 각 앱의 책임입니다.
+
+## 업무 시스템별 세션과 만료 시간
+
+- **시스템마다 세션이 따로입니다.** JSP/Nexacro 서버는 SSO 티켓을 확인한 뒤 **자기 서버의 세션**을 만들므로, 한 시스템의 세션 만료가 다른 시스템에 영향을 주지 않습니다.
+- 시스템마다 자기 `web.xml` 의 SsoFilter 에서 정합니다.
+
+| init-param | 의미 |
+|---|---|
+| `idleTimeoutMinutes` | 이 시스템의 무활동 만료(분). 생략하면 컨테이너의 `session-timeout` |
+| `absoluteTimeoutMinutes` | SSO 로그인 후 최대 유지 시간(분). 넘으면 세션을 끊고 다시 SSO를 거침 |
+| `appPasswordPage`, `appPasswordMaxAgeMinutes` | 이 시스템 전용 비밀번호를 SSO 뒤에 한 번 더 요구 (`clients/jsp/examples/app-password/`) |
+
+- 시스템 세션이 만료돼도 SSO(Keycloak) 세션이 살아 있으면 **비밀번호 입력 없이 조용히 다시 로그인**됩니다. 이 시스템에서도 강제로 재인증하려면 `absoluteTimeoutMinutes` 와 Keycloak 세션 시간을 함께 짧게 잡거나, 시스템 전용 비밀번호(`appPasswordMaxAgeMinutes`)를 쓰세요.
+- **SSO 서버 세션**(`SESSION_TTL_MIN`)은 SSO 서버를 직접 쓰는 앱(React/Vue 의 `/api/me`)이 공유합니다. 앱별로 세션·만료를 따로 두어야 하면 그 앱도 백엔드(JSP/Node)를 두고 티켓 방식(`mode=ticket`)으로 연결하세요.
+- 권장: Keycloak SSO 세션 시간 ≥ SSO 서버 `SESSION_TTL_MIN` ≥ 각 시스템 세션 시간 순으로 맞추면 가장 이해하기 쉽습니다. 민감한 시스템만 짧게 둡니다.
+- 시스템 로그아웃(`/sso/logout`)은 그 시스템의 세션을 끊고 통합 로그아웃을 요청합니다. 다른 시스템의 세션은 각자의 만료 시간까지 남을 수 있습니다(`#통합-로그아웃 한계` 참조).

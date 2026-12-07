@@ -12,7 +12,7 @@ import javax.servlet.http.HttpSession;
 /** Drives SsoFilter with mock servlet objects against a real SSO server.
  *  java SsoFilterCheck <ssoBaseUrl> <secret> <validTicket> */
 public class SsoFilterCheck {
-    static class Sess { Map<String, Object> attrs = new HashMap<String, Object>(); boolean valid = true; }
+    static class Sess { Map<String, Object> attrs = new HashMap<String, Object>(); boolean valid = true; int maxInactive = -1; }
     static class Result { String redirect; int error; boolean chained; }
 
     static Sess current; // the browser's session (cookie)
@@ -27,6 +27,7 @@ public class SsoFilterCheck {
             switch (m.getName()) {
                 case "getAttribute": return s.attrs.get(a[0]);
                 case "setAttribute": s.attrs.put((String) a[0], a[1]); return null;
+                case "setMaxInactiveInterval": s.maxInactive = (Integer) a[0]; return null;
                 case "invalidate": s.valid = false; if (current == s) current = null; return null;
                 default: return null;
             }
@@ -63,9 +64,10 @@ public class SsoFilterCheck {
     }
 
     static boolean hybrid = false;
+    static boolean timed = false;
 
     public static void main(String[] a) throws Exception {
-        final String sso = a[0], secret = a[1], ticket = a[2];
+        final String sso = a[0], secret = a[1], ticket = a[2], ticket2 = a[3];
         FilterConfig cfg = proxy(FilterConfig.class, (p, m, args) -> {
             if (!m.getName().equals("getInitParameter")) return null;
             switch ((String) args[0]) {
@@ -74,6 +76,10 @@ public class SsoFilterCheck {
                 case "clientSecret": return secret;
                 case "excludePaths": return "/static,/health";
                 case "accessRules": return "/admin=admins|hr;/report=hr";
+                case "idleTimeoutMinutes": return timed ? "20" : null;
+                case "absoluteTimeoutMinutes": return timed ? "60" : null;
+                case "appPasswordPage": return timed ? "/app-password.jsp" : null;
+                case "appPasswordMaxAgeMinutes": return timed ? "10" : null;
                 case "loginPage": return hybrid ? "/login.jsp" : null;
                 case "localAuthAttribute": return hybrid ? "LOCAL_USER" : null;
                 default: return null;
@@ -147,6 +153,34 @@ public class SsoFilterCheck {
         r = run(h, "POST", "/app/tx.do", null, none);
         System.out.println("X.error=" + r.error);
         hybrid = false;
+
+        // Per-system session rules + app-specific second password
+        timed = true;
+        SsoFilter tf = new SsoFilter();
+        tf.init(cfg);
+        current = null;
+        Map<String, String> gt = new HashMap<String, String>();
+        gt.put("ticket", ticket2);
+        r = run(tf, "GET", "/app/page.jsp", "ticket=" + ticket2, gt);
+        System.out.println("Y.idle=" + current.maxInactive + " loginAt=" + (current.attrs.get(SsoFilter.SESSION_LOGIN_AT) != null));
+        Sess ts = current;
+        r = run(tf, "GET", "/app/page.jsp", "x=1", none);
+        System.out.println("Z1.redirect=" + r.redirect + " chained=" + r.chained);
+        r = run(tf, "POST", "/app/tx.do", null, none);
+        System.out.println("Z2.error=" + r.error + " chained=" + r.chained);
+        r = run(tf, "GET", "/app/app-password.jsp", null, none);
+        System.out.println("Z3.chained=" + r.chained);
+        ts.attrs.put(SsoFilter.SESSION_APP_PASSWORD_AT, Long.valueOf(System.currentTimeMillis()));
+        r = run(tf, "GET", "/app/page.jsp", null, none);
+        System.out.println("Z4.chained=" + r.chained);
+        ts.attrs.put(SsoFilter.SESSION_APP_PASSWORD_AT, Long.valueOf(System.currentTimeMillis() - 30L * 60000L));
+        r = run(tf, "GET", "/app/page.jsp", null, none);
+        System.out.println("Z5.redirect=" + r.redirect);
+        ts.attrs.put(SsoFilter.SESSION_APP_PASSWORD_AT, Long.valueOf(System.currentTimeMillis()));
+        ts.attrs.put(SsoFilter.SESSION_LOGIN_AT, Long.valueOf(System.currentTimeMillis() - 2L * 3600000L));
+        r = run(tf, "GET", "/app/page.jsp", null, none);
+        System.out.println("Z6.chained=" + r.chained + " invalidated=" + !ts.valid + " redirect=" + r.redirect);
+        timed = false;
 
         // Group rules (the logged-in user comes from current's session; groups are comma-joined)
         String[][] cases = {

@@ -25,6 +25,10 @@ import javax.servlet.http.HttpSession;
  */
 public class SsoFilter implements Filter {
     public static final String SESSION_USER = "SSO_USER";
+    /** Set by this filter (Long, epoch millis) when the SSO login created this app session. */
+    public static final String SESSION_LOGIN_AT = "SSO_LOGIN_AT";
+    /** Set by YOUR app-password page (Long, epoch millis) after it verified the app's own password. */
+    public static final String SESSION_APP_PASSWORD_AT = "APP_PASSWORD_AT";
 
     private SsoClient client;
     private String appBaseUrl;
@@ -35,6 +39,12 @@ public class SsoFilter implements Filter {
     private String loginPage;
     /** Optional session attribute set by the app's own (partner) login. Its presence counts as logged in. */
     private String localAuthAttribute;
+    /** This system's own session rules (every business system sets its own values in its own web.xml). */
+    private long idleSeconds;      // 0 = container default (session-timeout in web.xml)
+    private long absoluteMillis;   // 0 = no absolute limit: re-login after this long since the SSO login
+    /** Optional second, app-specific password page. SSO says who you are; this page asks for the app's own password. */
+    private String appPasswordPage;
+    private long appPasswordMaxAgeMillis; // 0 = asked once per session
     private final List<String> excludes = new ArrayList<String>();
     /** path prefix -> groups (any one is enough). From init-param accessRules: "/admin=admins|hr;/report=hr". */
     private final Map<String, List<String>> rules = new java.util.LinkedHashMap<String, List<String>>();
@@ -60,6 +70,11 @@ public class SsoFilter implements Filter {
         if (lg != null && !lg.trim().isEmpty()) loginPage = lg.trim();
         String la = cfg.getInitParameter("localAuthAttribute");
         if (la != null && !la.trim().isEmpty()) localAuthAttribute = la.trim();
+        idleSeconds = minutes(cfg.getInitParameter("idleTimeoutMinutes"), "idleTimeoutMinutes") * 60L;
+        absoluteMillis = minutes(cfg.getInitParameter("absoluteTimeoutMinutes"), "absoluteTimeoutMinutes") * 60000L;
+        String ap = cfg.getInitParameter("appPasswordPage");
+        if (ap != null && !ap.trim().isEmpty()) appPasswordPage = ap.trim();
+        appPasswordMaxAgeMillis = minutes(cfg.getInitParameter("appPasswordMaxAgeMinutes"), "appPasswordMaxAgeMinutes") * 60000L;
         String ar = cfg.getInitParameter("accessRules");
         if (ar != null) {
             for (String rule : ar.split(";")) {
@@ -107,11 +122,28 @@ public class SsoFilter implements Filter {
         }
 
         HttpSession session = req.getSession(false);
+        // Absolute lifetime of THIS system's session, counted from the SSO login (independent of other systems).
+        if (session != null && absoluteMillis > 0 && session.getAttribute(SESSION_USER) != null) {
+            Object at = session.getAttribute(SESSION_LOGIN_AT);
+            if (!(at instanceof Long) || System.currentTimeMillis() - ((Long) at).longValue() > absoluteMillis) {
+                session.invalidate();
+                session = null; // continue as "not logged in": the user is sent through SSO again
+            }
+        }
         if (session != null && session.getAttribute(SESSION_USER) != null) {
             @SuppressWarnings("unchecked")
             Map<String, String> u = (Map<String, String>) session.getAttribute(SESSION_USER);
             if (!allowed(path, u)) {
                 res.sendError(HttpServletResponse.SC_FORBIDDEN, "Not in a required group");
+                return;
+            }
+            // Second, app-specific password (the SSO password is not enough for this system)
+            if (appPasswordPage != null && !path.equals(appPasswordPage) && !appPasswordFresh(session)) {
+                if ("GET".equals(req.getMethod()) && !"XMLHttpRequest".equals(req.getHeader("X-Requested-With"))) {
+                    res.sendRedirect(req.getContextPath() + appPasswordPage + "?returnTo=" + enc(selfPath(req)));
+                } else {
+                    res.sendError(HttpServletResponse.SC_FORBIDDEN, "App password required");
+                }
                 return;
             }
             chain.doFilter(rq, rs);
@@ -140,7 +172,10 @@ public class SsoFilter implements Filter {
             }
             if (user != null) {
                 if (session != null) session.invalidate(); // prevent session fixation
-                req.getSession(true).setAttribute(SESSION_USER, user);
+                HttpSession fresh = req.getSession(true);
+                fresh.setAttribute(SESSION_USER, user);
+                fresh.setAttribute(SESSION_LOGIN_AT, Long.valueOf(System.currentTimeMillis()));
+                if (idleSeconds > 0) fresh.setMaxInactiveInterval((int) idleSeconds); // this system's own idle timeout
                 res.sendRedirect(selfPath(req)); // same URL without the ticket
                 return;
             }
@@ -156,6 +191,23 @@ public class SsoFilter implements Filter {
             return;
         }
         res.sendRedirect(client.loginUrl(appBaseUrl + selfPath(req)));
+    }
+
+    private boolean appPasswordFresh(HttpSession session) {
+        Object at = session.getAttribute(SESSION_APP_PASSWORD_AT);
+        if (!(at instanceof Long)) return false;
+        return appPasswordMaxAgeMillis <= 0 || System.currentTimeMillis() - ((Long) at).longValue() <= appPasswordMaxAgeMillis;
+    }
+
+    private static long minutes(String v, String name) throws ServletException {
+        if (v == null || v.trim().isEmpty()) return 0;
+        try {
+            long n = Long.parseLong(v.trim());
+            if (n < 0) throw new NumberFormatException();
+            return n;
+        } catch (NumberFormatException e) {
+            throw new ServletException(name + " must be a whole number of minutes (0 = off): " + v);
+        }
     }
 
     /** A path inside this app (starts with the context path, no scheme/host); anything else becomes the app home. */
