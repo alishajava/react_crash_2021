@@ -124,6 +124,7 @@ ISE에서: Administration → System → Settings → API Settings에서 **ERS (
 
 ## 추가 문서
 
+- Keycloak 담당자 요청서: [docs/request-keycloak-admin.md](docs/request-keycloak-admin.md)
 - OIDC + OTP(MFA)는 [docs/keycloak.md](docs/keycloak.md) 의 "4-1" 항목
 - Keycloak을 IdP로 쓰기: [docs/keycloak.md](docs/keycloak.md) (설정 파일 `keycloak/realm-sso-demo.json`)
 - 운영 배포 (Windows): [docs/deployment-windows.md](docs/deployment-windows.md), 설정 예시 `server/.env.production.example`
