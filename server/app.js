@@ -10,6 +10,12 @@ const { FileSessionStore } = require('./file-session-store');
 
 const USER_FIELDS = ['id', 'email', 'name', 'employeeId', 'department', 'title', 'manager', 'hrSource'];
 
+// What apps may see: never the SAML session data used for logout.
+function publicUser(user) {
+  const { saml, ...rest } = user; // eslint-disable-line no-unused-vars
+  return rest;
+}
+
 function toForm(user) {
   const p = new URLSearchParams();
   for (const k of USER_FIELDS) if (user[k] !== undefined) p.set(k, String(user[k]));
@@ -104,6 +110,7 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
     env.SAML_IDP_CERT = env.SAML_IDP_CERT || md.certs.join(',');
     env.SAML_IDP_ISSUER = env.SAML_IDP_ISSUER || md.entityId;
     env.SAML_AUTHN_BINDING = env.SAML_AUTHN_BINDING || md.binding;
+    env.SAML_LOGOUT_URL = env.SAML_LOGOUT_URL || md.logoutUrl;
   }
   const required = ['SAML_ENTRY_POINT', 'SAML_IDP_CERT', 'SESSION_SECRET'];
   const missing = required.filter((k) => !env[k]);
@@ -130,6 +137,10 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
 
   // SESSION_DIR: keep sessions on disk so a restart does not log everyone out (default: in memory).
   const sessionStore = env.SESSION_DIR ? new FileSessionStore({ dir: env.SESSION_DIR, ttlMs: sessionTtlMs }) : null;
+
+  // Single logout (SLO) needs the IdP's logout URL (from the metadata, or SAML_LOGOUT_URL). Off with SAML_SLO=false.
+  const sloEnabled = Boolean(env.SAML_LOGOUT_URL) && env.SAML_SLO !== 'false';
+  const logoutStates = new Map(); // RelayState -> where to send the user once the IdP confirmed the logout
 
   const prod = checkProduction(env, allowedOrigins, baseUrl);
   if (prod.errors.length) throw new Error('Unsafe production configuration:\n- ' + prod.errors.join('\n- '));
@@ -159,6 +170,9 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
     new SamlStrategy(
       {
         callbackUrl: `${baseUrl}/saml/acs`,
+        passReqToCallback: true,
+        logoutCallbackUrl: `${baseUrl}/saml/slo`,
+        ...(sloEnabled ? { logoutUrl: env.SAML_LOGOUT_URL } : {}),
         entryPoint: env.SAML_ENTRY_POINT,
         issuer,
         // Several certificates (comma separated) are accepted: lets you roll over the IdP signing key.
@@ -174,7 +188,7 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
         // login CSRF). 'always' also rejects IdP-initiated responses. In-memory: single SSO server instance.
         validateInResponseTo: env.SAML_VALIDATE_IN_RESPONSE_TO || 'ifPresent',
       },
-      (profile, done) => {
+      (req, profile, done) => {
         const assertionXml = typeof profile.getAssertionXml === 'function' ? profile.getAssertionXml() : '';
         const assertionId = (/<(?:\w+:)?Assertion\b[^>]*\sID="([^"]+)"/.exec(assertionXml) || [])[1];
         mergeRepeatedAttributes(profile, assertionXml);
@@ -192,6 +206,8 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
           .then((hr) =>
             done(null, {
               id: profile.nameID,
+              // kept only inside the session, to build a logout request later; never sent to apps
+              saml: { nameID: profile.nameID, nameIDFormat: profile.nameIDFormat, sessionIndex: profile.sessionIndex },
               email,
               name: displayName || email,
               ...hr,
@@ -199,7 +215,8 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
           )
           .catch(done);
       },
-      (profile, done) => done(null, profile) // logout verify
+      // The IdP asked us to log a user out: the same user as the one in this browser session?
+      (req, profile, done) => done(null, req.user && req.user.saml && req.user.saml.nameID === profile.nameID ? req.user : profile)
     )
   );
   passport.serializeUser((u, done) => done(null, u));
@@ -292,7 +309,7 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
     const now = Date.now();
     for (const [k, v] of tickets) if (v.exp < now) tickets.delete(k);
     const ticket = crypto.randomBytes(24).toString('base64url');
-    tickets.set(ticket, { user, exp: now + ticketTtl });
+    tickets.set(ticket, { user: publicUser(user), exp: now + ticketTtl });
     return ticket;
   }
 
@@ -351,7 +368,7 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
 
   app.get('/api/me', (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).json({ authenticated: false });
-    res.json({ authenticated: true, user: req.user });
+    res.json({ authenticated: true, user: publicUser(req.user) });
   });
 
   // Server-to-server: exchange a one-time ticket for the user. Needs SSO_CLIENT_SECRET.
@@ -375,6 +392,63 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
     res.json({ authenticated: true, user: rec.user });
   });
 
+  // Full logout: end this app session, then ask the IdP to end its own session too (single logout).
+  // /saml/logout?returnTo=<url>  (same returnTo rules as login). Without IdP logout URL it only ends our session.
+  app.get('/saml/logout', limited(limitLogin, 'logout'), (req, res, next) => {
+    const wanted = req.query.returnTo;
+    const rt = wanted ? parseReturnTo(wanted) : { url: '/' };
+    if (!rt) {
+      return refuse(res, [
+        'returnTo is not allowed.',
+        'Use a path on this server (like /) or an absolute URL whose origin is listed in ALLOWED_RETURN_ORIGINS in server/.env.',
+      ]);
+    }
+    const user = req.user;
+    if (!user) return res.redirect(rt.url);
+    const finish = (target) => req.logout((err) => {
+      if (err) return next(err);
+      req.session.destroy(() => res.redirect(target));
+    });
+    audit('logout', { ip: req.ip, user: user.email, slo: sloEnabled && user.saml ? 'yes' : 'no' });
+    if (!sloEnabled || !user.saml) return finish(rt.url);
+    const now = Date.now();
+    for (const [k, v] of logoutStates) if (v.exp < now) logoutStates.delete(k);
+    const state = crypto.randomBytes(16).toString('base64url');
+    logoutStates.set(state, { returnTo: rt.url, exp: now + 10 * 60000 });
+    passport._strategy('saml').logout({ user: user.saml, query: { RelayState: state } }, (err, url) => {
+      if (err) {
+        log(`[sso] could not build the IdP logout request: ${err.message}`);
+        return finish(rt.url); // the local session still ends
+      }
+      finish(url);
+    });
+  });
+
+  // IdP -> us: the answer to our logout request (user returns here), or an IdP-initiated logout request
+  // (e.g. the user logged out in another app). Signatures are checked by the SAML library.
+  app.all(
+    '/saml/slo',
+    limited(limitLogin, 'slo'),
+    (req, res, next) => {
+      const q = { ...req.query, ...(req.body || {}) };
+      if (!sloEnabled || !(q.SAMLRequest || q.SAMLResponse)) return res.status(404).type('text/plain').send('Single logout is not enabled or the request is empty.\n');
+      const who = req.user && req.user.email;
+      if (q.SAMLRequest) audit('slo_request', { ip: req.ip, user: who }); // IdP-initiated logout
+      passport.authenticate('saml', {})(req, res, (err) => {
+        if (err) return next(err);
+        audit('slo_ack', { ip: req.ip, user: who });
+        const state = logoutStates.get(q.RelayState);
+        if (state) logoutStates.delete(q.RelayState);
+        res.redirect(state ? state.returnTo : '/');
+      });
+    },
+    (err, req, res, next) => { // eslint-disable-line no-unused-vars
+      audit('slo_failed', { ip: req.ip, reason: err.message });
+      log(`[sso] SAML logout message rejected: ${err.message}`);
+      res.redirect('/?sso=logout_failed');
+    }
+  );
+
   app.post('/api/logout', (req, res, next) => {
     const who = req.user && req.user.email;
     req.logout((err) => {
@@ -396,6 +470,7 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
     authnBinding: env.SAML_AUTHN_BINDING || 'redirect',
     accessRules: accessRules.map((r) => `${r.prefix} -> ${r.groups.join('|')}`),
     sessionStore: sessionStore ? 'file' : 'memory',
+    singleLogout: sloEnabled,
     nacConfigured: Boolean(env.NAC_PRESET || env.NAC_API_URL),
     validateInResponseTo: env.SAML_VALIDATE_IN_RESPONSE_TO || 'ifPresent',
     sessionTtlMin: sessionTtlMs / 60000,

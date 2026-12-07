@@ -28,6 +28,7 @@ public class SsoFilter implements Filter {
 
     private SsoClient client;
     private String appBaseUrl;
+    private String logoutPath = "/sso/logout";
     private final List<String> excludes = new ArrayList<String>();
     /** path prefix -> groups (any one is enough). From init-param accessRules: "/admin=admins|hr;/report=hr". */
     private final Map<String, List<String>> rules = new java.util.LinkedHashMap<String, List<String>>();
@@ -45,6 +46,8 @@ public class SsoFilter implements Filter {
         if (ex != null) {
             for (String p : ex.split(",")) if (!p.trim().isEmpty()) excludes.add(p.trim());
         }
+        String lp = cfg.getInitParameter("logoutPath");
+        if (lp != null && !lp.trim().isEmpty()) logoutPath = lp.trim();
         String ar = cfg.getInitParameter("accessRules");
         if (ar != null) {
             for (String rule : ar.split(";")) {
@@ -68,6 +71,13 @@ public class SsoFilter implements Filter {
         // The container's normalized path (decoded, no ;jsessionid, no "/../"): getRequestURI() is raw and
         // could make "/static/../admin" look like an excluded path.
         String path = (req.getServletPath() == null ? "" : req.getServletPath()) + (req.getPathInfo() == null ? "" : req.getPathInfo());
+        // Single logout: end this app's session, then the SSO server ends the IdP session and sends the user back.
+        if (path.equals(logoutPath)) {
+            HttpSession old = req.getSession(false);
+            if (old != null) old.invalidate();
+            res.sendRedirect(client.logoutUrl(appBaseUrl + req.getContextPath() + "/"));
+            return;
+        }
         for (String p : excludes) {
             if (path.startsWith(p)) {
                 chain.doFilter(rq, rs);

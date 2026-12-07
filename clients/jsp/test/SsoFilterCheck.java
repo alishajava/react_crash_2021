@@ -107,6 +107,10 @@ public class SsoFilterCheck {
         r = run(f, "GET", "/app/page.jsp", "x=1", none);
         System.out.println("C.chained=" + r.chained);
 
+        Sess so = new Sess(); current = so;
+        r = run(f, "GET", "/app/sso/logout", null, none);
+        System.out.println("N.redirect=" + r.redirect + " invalidated=" + !so.valid);
+
         // Group rules (the logged-in user comes from current's session; groups are comma-joined)
         String[][] cases = {
             {"H", "/app/admin/x.jsp", "employees,admins"},   // in 'admins' -> allowed

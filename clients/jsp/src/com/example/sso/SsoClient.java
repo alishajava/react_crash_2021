@@ -29,6 +29,11 @@ public class SsoClient {
         return baseUrl + "/saml/login?mode=ticket&returnTo=" + enc(returnTo);
     }
 
+    /** URL that ends the SSO session at the IdP too (single logout) and then returns the browser to returnTo. */
+    public String logoutUrl(String returnTo) {
+        return baseUrl + "/saml/logout?returnTo=" + enc(returnTo);
+    }
+
     /**
      * Exchange a one-time ticket for the user (server-to-server).
      * @return user attributes (id, email, name, employeeId, department, title, manager, groups), or null if the

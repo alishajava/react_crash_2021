@@ -16,8 +16,8 @@ function App() {
     window.location.href = `/saml/login?returnTo=${encodeURIComponent(window.location.origin + window.location.pathname)}`;
   };
   const logout = async () => {
-    await fetch('/api/logout', { method: 'POST', credentials: 'include' });
-    setAuth({ loading: false, user: null });
+    // Ends this app's session and the IdP's too (single logout), then comes back to this page.
+    window.location.href = `/saml/logout?returnTo=${encodeURIComponent(window.location.origin + window.location.pathname)}`;
   };
 
   if (auth.loading) return <div className="App">Loading…</div>;

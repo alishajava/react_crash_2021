@@ -78,6 +78,18 @@ TRUST_PROXY=1                            # HTTPS 리버스 프록시 뒤에 둘 
 - **미검증**: 실제 IdP, 넥사크로 스튜디오/런타임, 윈도우의 `build.cmd`(리눅스에서는 `build.sh`로 확인). 넥사크로 부분은 문서화된
   `transaction()`과 XML 데이터셋 규칙을 따라 작성했으니, 사용 중인 넥사크로 버전에서 확인해 주세요.
 
+## 로그아웃 (Single Logout)
+
+IdP가 로그아웃 연동을 지원하면(메타데이터에 로그아웃 주소가 있으면 자동), 아래 방법으로 **앱 세션과 IdP 세션을 함께** 끝냅니다. 지원하지 않으면 앱 세션만 끝납니다.
+
+| 앱 | 방법 |
+|---|---|
+| React | 로그아웃 버튼이 `/saml/logout?returnTo=현재주소` 로 이동 (예제 반영됨) |
+| Vue | `sso.logoutEverywhere()` (전체 페이지 이동). `sso.logout()` 은 SSO 서버 세션만 끝냄 |
+| JSP / Nexacro 서버 | 로그아웃 링크를 `/sso/logout` 으로 연결 (`logout.jsp` 가 이미 그렇게 동작). 필터가 앱 세션을 끊고 SSO 서버 `/saml/logout` 으로 보냄. 경로는 필터 `logoutPath` 로 변경 |
+
+반대 방향(다른 앱·IdP에서 로그아웃)은 IdP가 SSO 서버로 로그아웃 요청을 보내면 SSO 서버 세션이 끝납니다. **JSP 앱 자신의 세션은 SSO 서버가 직접 끊을 수 없어서**, JSP 앱은 다음 로그인 확인 시점까지 로그인 상태로 남을 수 있습니다. 민감한 앱은 JSP 세션 만료 시간을 짧게 두세요.
+
 ## 그룹별 접근 제어 (권한)
 
 사용자의 그룹(`groups`)은 SAML 속성(`memberOf`) 또는 NAC에서 옵니다. 그룹 이름은 `/api/me` 의 `user.groups` 로 확인하세요.

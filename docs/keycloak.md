@@ -14,6 +14,8 @@ Keycloak은 오픈소스 로그인 서버입니다. 이 프로젝트의 SSO 서�
 
 ## 2. 미리 만든 설정(realm) 불러오기
 
+> 이미 예전 설정을 불러왔다면: Keycloak 을 끄고 `C:\keycloak\keycloak-26.0.7\data\h2` 폴더를 지운 뒤 아래를 다시 하세요(로그아웃 연동 설정이 추가되었습니다). 그 뒤 3번의 메타데이터도 **다시 내려받고** SSO 서버를 재시작해야 합니다(서명 키가 새로 생성됩니다).
+
 저장소의 `keycloak\realm-sso-demo.json` 에 다음이 들어 있습니다.
 - 사용자 `hong` / `hong1234` (홍길동, 개발팀 팀장, 그룹 Employees·Admins)
 - 사용자 `kim` / `kim1234` (김영희, 인사팀 대리, 그룹 Employees)
@@ -56,8 +58,15 @@ SSO 서버를 다시 시작(`npm start`)하면 시작 로그의 `IdP SSO URL` �
 2. Keycloak 로그인 화면에서 `hong` / `hong1234` 로 로그인합니다.
 3. 돌아온 뒤 `http://localhost:3000/api/me` 에 이름 홍길동, 사번 E1001, 부서 개발팀, 직급 팀장, 그룹 `Admins`·`Employees` 가 나오면 성공입니다.
 
-참고: 앱에서 로그아웃해도 **Keycloak 쪽 로그인은 남아 있어서**, 다시 로그인을 누르면 비밀번호 없이 바로 들어옵니다(SSO의 정상 동작).
-완전히 끊으려면 Keycloak 화면(`http://localhost:8180/realms/sso-demo/account`)에서 로그아웃하세요. 이 서버는 IdP 로그아웃 연동(SLO)을 아직 구현하지 않았습니다.
+### 로그아웃 (Single Logout)
+
+- 앱에서 **`http://localhost:3000/saml/logout`** (또는 `?returnTo=돌아올주소`) 을 열면 우리 서버 세션을 끝내고 Keycloak 로그인도 같이 끝낸 뒤 돌아옵니다. 다시 로그인하면 **비밀번호를 다시 묻습니다**.
+- 반대로 Keycloak(또는 같은 Keycloak을 쓰는 다른 앱)에서 로그아웃하면 Keycloak 이 우리 서버에 로그아웃 요청을 보내 **우리 서버 세션도 끝납니다**. (같은 브라우저의 세션만 정리됩니다.)
+- 메타데이터에 IdP 로그아웃 주소가 있으면 자동으로 켜집니다. 시작 로그에 `Single logout (SLO) ... ENABLED`. 끄려면 `.env` 에 `SAML_SLO=false`, 주소를 직접 주려면 `SAML_LOGOUT_URL=...`.
+- 앱의 `POST /api/logout` 은 예전처럼 **우리 서버 세션만** 끝냅니다(Keycloak 로그인은 남음). 완전한 로그아웃은 `/saml/logout` 을 쓰세요.
+- 로그아웃 요청/응답은 Keycloak 이 서명하고 우리 서버가 서명을 검증합니다. 서명이 없거나 틀리면 `/?sso=logout_failed` 로 돌려보냅니다.
+- 주의: `/saml/logout` 은 주소만 열면 동작하므로 다른 사이트가 사용자를 로그아웃시키는 링크를 걸 수 있습니다(돌아오는 주소는 허용 목록으로 제한됨). 보안 영향은 작지만 알아 두세요.
+- 개발용 가짜 IdP(`npm run dev-idp`)는 로그아웃 연동이 없어서 `/saml/logout` 이 우리 세션만 끝냅니다.
 
 ## 5. 설정이 어떻게 연결되어 있나 (직접 만들 때 참고)
 

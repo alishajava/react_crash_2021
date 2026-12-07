@@ -6,8 +6,12 @@
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,
   "groups": [
-    { "name": "Employees" },
-    { "name": "Admins" }
+    {
+      "name": "Employees"
+    },
+    {
+      "name": "Admins"
+    }
   ],
   "components": {
     "org.keycloak.userprofile.UserProfileProvider": [
@@ -30,13 +34,30 @@
       "firstName": "길동",
       "lastName": "홍",
       "attributes": {
-        "displayName": ["홍길동"],
-        "employeeNumber": ["E1001"],
-        "department": ["개발팀"],
-        "title": ["팀장"]
+        "displayName": [
+          "홍길동"
+        ],
+        "employeeNumber": [
+          "E1001"
+        ],
+        "department": [
+          "개발팀"
+        ],
+        "title": [
+          "팀장"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "hong1234", "temporary": false }],
-      "groups": ["/Employees", "/Admins"]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "hong1234",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/Employees",
+        "/Admins"
+      ]
     },
     {
       "username": "kim",
@@ -46,13 +67,29 @@
       "firstName": "영희",
       "lastName": "김",
       "attributes": {
-        "displayName": ["김영희"],
-        "employeeNumber": ["E2002"],
-        "department": ["인사팀"],
-        "title": ["대리"]
+        "displayName": [
+          "김영희"
+        ],
+        "employeeNumber": [
+          "E2002"
+        ],
+        "department": [
+          "인사팀"
+        ],
+        "title": [
+          "대리"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "kim1234", "temporary": false }],
-      "groups": ["/Employees"]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "kim1234",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/Employees"
+      ]
     }
   ],
   "clients": [
@@ -61,26 +98,88 @@
       "name": "SSO server (SP)",
       "protocol": "saml",
       "enabled": true,
-      "redirectUris": ["http://localhost:3000/saml/acs"],
+      "redirectUris": [
+        "http://localhost:3000/saml/acs"
+      ],
       "baseUrl": "http://localhost:3000",
       "frontchannelLogout": true,
       "attributes": {
         "saml.assertion.signature": "true",
-        "saml.server.signature": "false",
+        "saml.server.signature": "true",
         "saml.client.signature": "false",
         "saml.force.post.binding": "true",
         "saml_name_id_format": "email",
         "saml.authnstatement": "true",
         "saml_assertion_consumer_url_post": "http://localhost:3000/saml/acs",
-        "saml_idp_initiated_sso_url_name": "sso-demo"
+        "saml_idp_initiated_sso_url_name": "sso-demo",
+        "saml.signature.algorithm": "RSA_SHA256",
+        "saml_single_logout_service_url_redirect": "http://localhost:3000/saml/slo",
+        "saml_single_logout_service_url_post": "http://localhost:3000/saml/slo",
+        "saml_force_name_id_format": "false"
       },
       "protocolMappers": [
-        { "name": "email", "protocol": "saml", "protocolMapper": "saml-user-property-mapper", "config": { "user.attribute": "email", "attribute.name": "email", "attribute.nameformat": "Basic", "friendly.name": "email" } },
-        { "name": "displayName", "protocol": "saml", "protocolMapper": "saml-user-attribute-mapper", "config": { "user.attribute": "displayName", "attribute.name": "displayName", "attribute.nameformat": "Basic" } },
-        { "name": "employeeNumber", "protocol": "saml", "protocolMapper": "saml-user-attribute-mapper", "config": { "user.attribute": "employeeNumber", "attribute.name": "employeeNumber", "attribute.nameformat": "Basic" } },
-        { "name": "department", "protocol": "saml", "protocolMapper": "saml-user-attribute-mapper", "config": { "user.attribute": "department", "attribute.name": "department", "attribute.nameformat": "Basic" } },
-        { "name": "title", "protocol": "saml", "protocolMapper": "saml-user-attribute-mapper", "config": { "user.attribute": "title", "attribute.name": "title", "attribute.nameformat": "Basic" } },
-        { "name": "memberOf", "protocol": "saml", "protocolMapper": "saml-group-membership-mapper", "config": { "attribute.name": "memberOf", "attribute.nameformat": "Basic", "single": "false", "full.path": "false" } }
+        {
+          "name": "email",
+          "protocol": "saml",
+          "protocolMapper": "saml-user-property-mapper",
+          "config": {
+            "user.attribute": "email",
+            "attribute.name": "email",
+            "attribute.nameformat": "Basic",
+            "friendly.name": "email"
+          }
+        },
+        {
+          "name": "displayName",
+          "protocol": "saml",
+          "protocolMapper": "saml-user-attribute-mapper",
+          "config": {
+            "user.attribute": "displayName",
+            "attribute.name": "displayName",
+            "attribute.nameformat": "Basic"
+          }
+        },
+        {
+          "name": "employeeNumber",
+          "protocol": "saml",
+          "protocolMapper": "saml-user-attribute-mapper",
+          "config": {
+            "user.attribute": "employeeNumber",
+            "attribute.name": "employeeNumber",
+            "attribute.nameformat": "Basic"
+          }
+        },
+        {
+          "name": "department",
+          "protocol": "saml",
+          "protocolMapper": "saml-user-attribute-mapper",
+          "config": {
+            "user.attribute": "department",
+            "attribute.name": "department",
+            "attribute.nameformat": "Basic"
+          }
+        },
+        {
+          "name": "title",
+          "protocol": "saml",
+          "protocolMapper": "saml-user-attribute-mapper",
+          "config": {
+            "user.attribute": "title",
+            "attribute.name": "title",
+            "attribute.nameformat": "Basic"
+          }
+        },
+        {
+          "name": "memberOf",
+          "protocol": "saml",
+          "protocolMapper": "saml-group-membership-mapper",
+          "config": {
+            "attribute.name": "memberOf",
+            "attribute.nameformat": "Basic",
+            "single": "false",
+            "full.path": "false"
+          }
+        }
       ]
     }
   ]

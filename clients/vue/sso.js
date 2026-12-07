@@ -19,9 +19,16 @@ export function createSso({ baseUrl, fetchImpl, location } = {}) {
     loc().assign(`${base}/saml/login?returnTo=${encodeURIComponent(back)}`);
   }
 
+  /** Ends only this SSO session (the IdP session stays: the next login is silent). */
   async function logout() {
     await doFetch(`${base}/api/logout`, { method: 'POST', credentials: 'include' });
   }
 
-  return { me, login, logout };
+  /** Single logout: full-page redirect that also ends the IdP session, then returns to returnTo. */
+  function logoutEverywhere(returnTo) {
+    const back = returnTo || loc().origin + loc().pathname;
+    loc().assign(`${base}/saml/logout?returnTo=${encodeURIComponent(back)}`);
+  }
+
+  return { me, login, logout, logoutEverywhere };
 }

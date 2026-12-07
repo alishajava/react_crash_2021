@@ -114,3 +114,41 @@ test('ACCESS_RULES: bad JSON / shape is rejected at startup', () => {
   assert.throws(() => createApp({ ...baseEnv, ACCESS_RULES: '{"api":["a"]}' }), /ACCESS_RULES/);
   assert.throws(() => createApp({ ...baseEnv, ACCESS_RULES: '{"/api/a":[]}' }), /ACCESS_RULES/);
 });
+
+test('single logout: ends our session, sends the browser to the IdP logout URL, never leaks SAML session data', async () => {
+  const s = await start({ SAML_LOGOUT_URL: 'https://idp.example.com/slo' });
+  try {
+    await s.req('/saml/login');
+    await s.acs(ATTRS);
+    const me = await (await s.req('/api/me')).json();
+    assert.strictEqual(me.user.saml, undefined);
+    const r = await s.req('/saml/logout?returnTo=%2Fbye');
+    assert.strictEqual(r.status, 302);
+    const loc = new URL(r.headers.get('location'));
+    assert.strictEqual(loc.origin + loc.pathname, 'https://idp.example.com/slo');
+    assert.ok(loc.searchParams.get('SAMLRequest'));
+    assert.ok(loc.searchParams.get('RelayState'));
+    assert.strictEqual((await s.req('/api/me')).status, 401); // local session is gone already
+  } finally { s.close(); }
+});
+
+test('single logout: bad returnTo refused; without IdP logout URL only the local session ends; /saml/slo guards', async () => {
+  const s = await start();
+  try {
+    await s.req('/saml/login');
+    await s.acs(ATTRS);
+    assert.strictEqual((await s.req('/saml/logout?returnTo=https%3A%2F%2Fevil.com')).status, 400);
+    assert.strictEqual((await s.req('/api/me')).status, 200); // refused logout did nothing
+    const r = await s.req('/saml/logout');
+    assert.strictEqual(r.headers.get('location'), '/');
+    assert.strictEqual((await s.req('/api/me')).status, 401);
+    assert.strictEqual((await s.req('/saml/slo?SAMLResponse=x')).status, 404); // SLO not enabled
+  } finally { s.close(); }
+  const s2 = await start({ SAML_LOGOUT_URL: 'https://idp.example.com/slo' });
+  try {
+    assert.strictEqual((await s2.req('/saml/slo')).status, 404); // empty
+    const bad = await s2.req('/saml/slo?SAMLResponse=bogus');
+    assert.strictEqual(bad.status, 302);
+    assert.match(bad.headers.get('location'), /logout_failed/); // unsigned/garbage message rejected, no 500
+  } finally { s2.close(); }
+});

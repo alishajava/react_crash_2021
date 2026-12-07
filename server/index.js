@@ -14,6 +14,7 @@ const server = app.listen(port, () => {
   console.log(`  Allowed return origins ..... ${c.allowedReturnOrigins.join(', ')}`);
   console.log(`  Ticket login (JSP/Nexacro) . ${c.ticketLogin ? 'ENABLED' : 'DISABLED - set SSO_CLIENT_SECRET to enable'}`);
   console.log(`  Cookie SameSite ............ ${c.cookieSameSite}`);
+  console.log(`  Single logout (SLO) ........ ${c.singleLogout ? "ENABLED" : "disabled (no IdP logout URL)"}`);
   console.log(`  Session store .............. ${c.sessionStore} (idle timeout ${c.sessionTtlMin} min)`);
   if (c.accessRules.length) console.log(`  Access rules ............... ${c.accessRules.join('; ')}`);
   console.log(`  NAC (HR info) lookup ....... ${c.nacConfigured ? 'configured' : 'not configured (SAML attributes only)'}`);

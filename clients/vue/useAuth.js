@@ -23,5 +23,5 @@ export function createAuth(sso) {
 
   const hasGroup = (g) => !!state.user && (state.user.groups || []).includes(g);
 
-  return { state: readonly(state), refresh, login: sso.login, logout, hasGroup };
+  return { state: readonly(state), refresh, login: sso.login, logout, logoutEverywhere: sso.logoutEverywhere, hasGroup };
 }
