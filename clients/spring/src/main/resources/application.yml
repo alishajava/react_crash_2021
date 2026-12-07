@@ -27,9 +27,10 @@ spring:
 
 app:
   sso:
-    # Ask the IdP for step-up (OTP) and refuse the login unless the token proves it.
-    acr-values: ${SSO_ACR_VALUES:mfa}
-    require-acr: ${SSO_REQUIRE_ACR:mfa}          # empty = do not check
+    # Production: NAC auth + OTP happen before the Keycloak session exists -> leave both empty.
+    # Local demo realm asks Keycloak itself for OTP: set SSO_ACR_VALUES=mfa SSO_REQUIRE_ACR=mfa
+    acr-values: ${SSO_ACR_VALUES:}
+    require-acr: ${SSO_REQUIRE_ACR:}             # empty = do not check
     groups-claim: ${SSO_GROUPS_CLAIM:groups}
     # Absolute session limit (minutes) regardless of activity; 0 = off
     absolute-timeout-minutes: ${SSO_ABSOLUTE_TIMEOUT:480}

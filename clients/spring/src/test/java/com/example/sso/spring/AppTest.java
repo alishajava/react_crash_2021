@@ -19,7 +19,7 @@ import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** Starts the real security configuration (no Keycloak needed: the issuer is configured manually). */
-@SpringBootTest
+@SpringBootTest(properties = {"app.sso.acr-values=mfa", "app.sso.require-acr=mfa"})
 @AutoConfigureMockMvc
 @Import(AppTest.Registrations.class)
 class AppTest {

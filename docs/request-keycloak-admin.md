@@ -51,7 +51,9 @@ ID 토큰에 아래 클레임이 들어오게 해 주세요(Access/Userinfo 토�
 
 ## 3. MFA (Google OTP / TOTP)
 
-0. NAC 인증과 OTP 중 **OTP는 어느 단계에서** 입력하는지, NAC 인증이 이미 2차 인증을 포함하는지
+0. (확인됨) 순서는 **NAC 인증(임직원 정보 기반) → OTP 2차 인증 → Keycloak 세션 생성**입니다. 따라서 Keycloak이 OTP를 다시 묻지 않는 전제입니다.
+   - 확인됨: NAC·OTP를 건너뛰고 Keycloak 세션을 만드는 경로(직접 로그인 등)는 막혀 있음
+   - **확인 필요: NAC·OTP 완료 후 Keycloak 세션을 어떤 방식으로 만드는지**(Keycloak이 NAC에 위임/브로커링하는지, 미리 생성하는지), **토큰에 OTP 거침 표시(`acr`/`amr`/별도 클레임)를 넣어 줄 수 있는지**
 
 1. OTP 정책: 시간 기반(TOTP), 6자리, 30초, SHA-1 (Google Authenticator 기본값)
 2. 모든 사용자에게 OTP를 강제하는지, 처음 로그인 때 등록 화면(QR)이 나오는지

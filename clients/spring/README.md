@@ -5,7 +5,7 @@ Spring Security 기반 업무 시스템이 **SSO 서버를 거치지 않고 Keyc
 
 - Spring Boot 2.7.18 = Spring Security 5.8, **Java 8**, javax.servlet
 - 로그인: `oauth2Login()` (Authorization Code + PKCE S256 + state + nonce)
-- OTP(MFA): 요청에 `acr_values=mfa`를 붙이고, ID 토큰의 `acr`이 `mfa`가 아니면 로그인 거부
+- OTP(MFA): 운영 흐름은 NAC 인증·OTP가 Keycloak 세션 생성 **앞**에서 끝나므로 기본값은 비어 있음(Keycloak 세션을 신뢰). 값을 주면 요청에 `acr_values`를 붙이고 ID 토큰의 `acr`/`amr`을 검사해 거부(데모 realm용)
 - 그룹: `groups` 클레임 → `ROLE_<그룹>` (`/admin/**` 는 `Admins`만)
 - 로그인 허용 그룹: `app.sso.login-allowed-groups` (기본 `Employees`)
 - 시스템별 세션: 유휴 `server.servlet.session.timeout`, 절대 `app.sso.absolute-timeout-minutes`
@@ -19,7 +19,7 @@ Spring Security 기반 업무 시스템이 **SSO 서버를 거치지 않고 Keyc
 # 1) Keycloak (realm-sso-demo.json 에 spring-app 클라이언트 포함, docs/keycloak.md 참고)
 # 2) 이 앱
 cd clients/spring
-mvn spring-boot:run          # http://localhost:8090
+SSO_ACR_VALUES=mfa SSO_REQUIRE_ACR=mfa mvn spring-boot:run   # http://localhost:8090 (데모 realm은 Keycloak이 OTP를 직접 요구)
 ```
 hong / hong1234 (OTP 필요, `docs/keycloak.md`의 데모 시크릿) 로 로그인 → `/me`, `/admin/home` 확인.
 kim 은 Admins가 아니라 `/admin/home` 이 403, OTP가 미등록이면 Keycloak이 등록 화면을 먼저 보여 줍니다.
@@ -32,7 +32,7 @@ kim 은 Admins가 아니라 `/admin/home` 이 403, OTP가 미등록이면 Keyclo
 | `client-id` / `client-secret` | **업무 시스템마다 Keycloak에 클라이언트를 따로 등록** (secret은 환경변수로) |
 | `issuer-uri` | Keycloak realm 주소 (https) |
 | `redirect-uri` / Keycloak의 `post.logout.redirect.uris` | 앱의 실제 주소로 등록 |
-| `acr-values` / `require-acr` | Keycloak 담당 확인 결과에 맞춤 (`acr:mfa` 또는 `amr:otp\|mfa`) |
+| `acr-values` / `require-acr` | 운영은 비움. Keycloak이 토큰에 OTP 표시를 넣어 주기로 하면 그 값으로 (`acr:값` 또는 `amr:otp\|mfa`) |
 | `groups-claim` | 클레임 이름 (Keycloak은 `/Employees` 처럼 경로로 줄 수 있어 `/`는 제거해 비교) |
 | `session.timeout`, `absolute-timeout-minutes` | 시스템별 만료시간 |
 | `cookie.secure: true` | https 뒤에서 켜기 |
