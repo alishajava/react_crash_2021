@@ -1,0 +1,379 @@
+{
+  "realm": "sso-demo",
+  "enabled": true,
+  "sslRequired": "none",
+  "displayName": "SSO Demo",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "groups": [
+    {
+      "name": "Employees"
+    },
+    {
+      "name": "Admins"
+    }
+  ],
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\":[{\"name\":\"username\"},{\"name\":\"email\"},{\"name\":\"firstName\",\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"lastName\",\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}}],\"unmanagedAttributePolicy\":\"ENABLED\"}"
+          ]
+        }
+      }
+    ]
+  },
+  "users": [
+    {
+      "username": "hong",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "hong@corp.example",
+      "firstName": "길동",
+      "lastName": "홍",
+      "attributes": {
+        "displayName": [
+          "홍길동"
+        ],
+        "employeeNumber": [
+          "E1001"
+        ],
+        "department": [
+          "개발팀"
+        ],
+        "title": [
+          "팀장"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "hong1234",
+          "temporary": false
+        },
+        {
+          "type": "otp",
+          "userLabel": "demo authenticator",
+          "secretData": "{\"value\": \"ssodemootpsecret1234\"}",
+          "credentialData": "{\"subType\": \"totp\", \"digits\": 6, \"counter\": 0, \"period\": 30, \"algorithm\": \"HmacSHA1\"}"
+        }
+      ],
+      "groups": [
+        "/Employees",
+        "/Admins"
+      ]
+    },
+    {
+      "username": "kim",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "kim@corp.example",
+      "firstName": "영희",
+      "lastName": "김",
+      "attributes": {
+        "displayName": [
+          "김영희"
+        ],
+        "employeeNumber": [
+          "E2002"
+        ],
+        "department": [
+          "인사팀"
+        ],
+        "title": [
+          "대리"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "kim1234",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/Employees"
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "http://localhost:3000/saml/metadata",
+      "name": "SSO server (SP)",
+      "protocol": "saml",
+      "enabled": true,
+      "redirectUris": [
+        "http://localhost:3000/saml/acs"
+      ],
+      "baseUrl": "http://localhost:3000",
+      "frontchannelLogout": true,
+      "attributes": {
+        "saml.assertion.signature": "true",
+        "saml.server.signature": "true",
+        "saml.client.signature": "false",
+        "saml.force.post.binding": "true",
+        "saml_name_id_format": "email",
+        "saml.authnstatement": "true",
+        "saml_assertion_consumer_url_post": "http://localhost:3000/saml/acs",
+        "saml_idp_initiated_sso_url_name": "sso-demo",
+        "saml.signature.algorithm": "RSA_SHA256",
+        "saml_single_logout_service_url_redirect": "http://localhost:3000/saml/slo",
+        "saml_single_logout_service_url_post": "http://localhost:3000/saml/slo",
+        "saml_force_name_id_format": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "email",
+          "protocol": "saml",
+          "protocolMapper": "saml-user-property-mapper",
+          "config": {
+            "user.attribute": "email",
+            "attribute.name": "email",
+            "attribute.nameformat": "Basic",
+            "friendly.name": "email"
+          }
+        },
+        {
+          "name": "displayName",
+          "protocol": "saml",
+          "protocolMapper": "saml-user-attribute-mapper",
+          "config": {
+            "user.attribute": "displayName",
+            "attribute.name": "displayName",
+            "attribute.nameformat": "Basic"
+          }
+        },
+        {
+          "name": "employeeNumber",
+          "protocol": "saml",
+          "protocolMapper": "saml-user-attribute-mapper",
+          "config": {
+            "user.attribute": "employeeNumber",
+            "attribute.name": "employeeNumber",
+            "attribute.nameformat": "Basic"
+          }
+        },
+        {
+          "name": "department",
+          "protocol": "saml",
+          "protocolMapper": "saml-user-attribute-mapper",
+          "config": {
+            "user.attribute": "department",
+            "attribute.name": "department",
+            "attribute.nameformat": "Basic"
+          }
+        },
+        {
+          "name": "title",
+          "protocol": "saml",
+          "protocolMapper": "saml-user-attribute-mapper",
+          "config": {
+            "user.attribute": "title",
+            "attribute.name": "title",
+            "attribute.nameformat": "Basic"
+          }
+        },
+        {
+          "name": "memberOf",
+          "protocol": "saml",
+          "protocolMapper": "saml-group-membership-mapper",
+          "config": {
+            "attribute.name": "memberOf",
+            "attribute.nameformat": "Basic",
+            "single": "false",
+            "full.path": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "sso-server",
+      "name": "SSO server (OIDC)",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "dev-oidc-secret-change-me-1234",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:3000/oidc/callback"
+      ],
+      "webOrigins": [],
+      "baseUrl": "http://localhost:3000",
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3000/oidc/logged-out"
+      },
+      "protocolMappers": [
+        {
+          "name": "displayName",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "displayName",
+            "claim.name": "displayName",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "employeeNumber",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "employeeNumber",
+            "claim.name": "employeeNumber",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "department",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "department",
+            "claim.name": "department",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "title",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "title",
+            "claim.name": "title",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "authenticationFlows": [
+    {
+      "alias": "browser-stepup",
+      "description": "browser-stepup",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false,
+          "authenticator": "auth-cookie"
+        },
+        {
+          "requirement": "CONDITIONAL",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "autheticatorFlow": true,
+          "flowAlias": "stepup-level1"
+        },
+        {
+          "requirement": "CONDITIONAL",
+          "priority": 30,
+          "userSetupAllowed": false,
+          "autheticatorFlow": true,
+          "flowAlias": "stepup-level2"
+        }
+      ]
+    },
+    {
+      "alias": "stepup-level1",
+      "description": "stepup-level1",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false,
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorConfig": "loa1"
+        },
+        {
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false,
+          "authenticator": "auth-username-password-form"
+        }
+      ]
+    },
+    {
+      "alias": "stepup-level2",
+      "description": "stepup-level2",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false,
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorConfig": "loa2"
+        },
+        {
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": true,
+          "autheticatorFlow": false,
+          "authenticator": "auth-otp-form"
+        }
+      ]
+    }
+  ],
+  "authenticatorConfig": [
+    {
+      "alias": "loa1",
+      "config": {
+        "loa-condition-level": "1",
+        "loa-max-age": "36000"
+      }
+    },
+    {
+      "alias": "loa2",
+      "config": {
+        "loa-condition-level": "2",
+        "loa-max-age": "36000"
+      }
+    }
+  ],
+  "browserFlow": "browser-stepup",
+  "attributes": {
+    "acr.loa.map": "{\"mfa\": \"2\"}"
+  }
+}

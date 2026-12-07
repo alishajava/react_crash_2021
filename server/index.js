@@ -9,12 +9,16 @@ const server = app.listen(port, () => {
   console.log(`SAML SP listening on :${port}`);
   console.log('Settings in use (restart this server after editing server/.env):');
   console.log(`  SP origin (APP_URL) ........ ${c.spOrigin}`);
-  console.log(`  ACS URL / Entity ID ........ ${c.acsUrl}  |  ${c.entityId}`);
-  console.log(`  IdP SSO URL ................ ${c.idpEntryPoint}`);
+  console.log(`  Protocol ................... ${c.protocol.toUpperCase()}`);
+  console.log(`  ${c.protocol === 'oidc' ? 'Callback URL / Client ID ..' : 'ACS URL / Entity ID ........'} ${c.acsUrl}  |  ${c.entityId}`);
+  console.log(`  ${c.protocol === 'oidc' ? 'IdP issuer ................. ' : 'IdP SSO URL ................ '}${c.idpEntryPoint}`);
+  if (c.protocol === 'oidc') console.log(`  MFA check on token ......... ${c.mfaRule || 'none (the IdP alone enforces MFA)'}`);
   console.log(`  Allowed return origins ..... ${c.allowedReturnOrigins.join(', ')}`);
   console.log(`  Ticket login (JSP/Nexacro) . ${c.ticketLogin ? 'ENABLED' : 'DISABLED - set SSO_CLIENT_SECRET to enable'}`);
   console.log(`  Cookie SameSite ............ ${c.cookieSameSite}`);
+  console.log(`  Single logout (SLO) ........ ${c.singleLogout ? "ENABLED" : "disabled (no IdP logout URL)"}`);
   console.log(`  Session store .............. ${c.sessionStore} (idle timeout ${c.sessionTtlMin} min)`);
+  if (c.loginAllowedGroups.length) console.log(`  SSO allowed groups ......... ${c.loginAllowedGroups.join(', ')} (others are refused)`);
   if (c.accessRules.length) console.log(`  Access rules ............... ${c.accessRules.join('; ')}`);
   console.log(`  NAC (HR info) lookup ....... ${c.nacConfigured ? 'configured' : 'not configured (SAML attributes only)'}`);
   for (const w of c.warnings) console.warn(`  WARNING: ${w}`);

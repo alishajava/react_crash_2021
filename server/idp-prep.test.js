@@ -84,3 +84,17 @@ test('dev NAC: generic and Cisco ISE shapes feed the HR resolver', async () => {
     assert.strictEqual(bad.hrSource, 'saml'); // 401 -> falls back, login not blocked
   } finally { nac.close(); }
 });
+
+test('repeated same-name attributes (one element per value) are merged into a list', () => {
+  const { allAttributeValues, mergeRepeatedAttributes } = require('./saml-attrs');
+  const xml = `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"><saml:AttributeStatement>
+    <saml:Attribute Name="memberOf"><saml:AttributeValue>Employees</saml:AttributeValue></saml:Attribute>
+    <saml:Attribute Name="memberOf"><saml:AttributeValue>Admins</saml:AttributeValue></saml:Attribute>
+    <saml:Attribute Name="email"><saml:AttributeValue>a@b.c</saml:AttributeValue></saml:Attribute>
+    <saml:Attribute Name="x"><saml:AttributeValue>1</saml:AttributeValue><saml:AttributeValue>2</saml:AttributeValue></saml:Attribute>
+  </saml:AttributeStatement></saml:Assertion>`;
+  assert.deepStrictEqual(allAttributeValues(xml), { memberOf: ['Employees', 'Admins'], email: ['a@b.c'], x: ['1', '2'] });
+  const p = mergeRepeatedAttributes({ memberOf: 'Admins', email: 'a@b.c' }, xml);
+  assert.deepStrictEqual([p.memberOf, p.email, p.x], [['Employees', 'Admins'], 'a@b.c', ['1', '2']]);
+  assert.deepStrictEqual(allAttributeValues(''), {});
+});

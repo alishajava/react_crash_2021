@@ -18,6 +18,15 @@
     <param-name>accessRules</param-name>
     <param-value>/admin=admins;/report=hr|admins</param-value>
   </init-param>
+  <!-- (선택) 이 업무 시스템 전용 세션 규칙. 시스템마다 자기 web.xml 에서 따로 정합니다.
+       idleTimeoutMinutes: 무활동 만료(분), absoluteTimeoutMinutes: SSO 로그인 후 최대 유지(분), 0/생략 = 사용 안 함 -->
+  <init-param><param-name>idleTimeoutMinutes</param-name><param-value>30</param-value></init-param>
+  <init-param><param-name>absoluteTimeoutMinutes</param-name><param-value>480</param-value></init-param>
+  <!-- (선택) SSO 뒤에 이 시스템 전용 비밀번호를 한 번 더 받기: examples/app-password/ -->
+  <!--
+  <init-param><param-name>appPasswordPage</param-name><param-value>/app-password.jsp</param-value></init-param>
+  <init-param><param-name>appPasswordMaxAgeMinutes</param-name><param-value>30</param-value></init-param>
+  -->
   <init-param>
     <param-name>excludePaths</param-name>
     <param-value>/static,/health,/login-failed.jsp</param-value>

@@ -29,6 +29,15 @@ test('logout() POSTs with credentials', async () => {
   assert.deepStrictEqual([seen[0], seen[1].method, seen[1].credentials], ['http://s/api/logout', 'POST', 'include']);
 });
 
+test('logoutEverywhere() navigates to the SSO server single-logout URL', () => {
+  let to;
+  const sso = createSso({ baseUrl: 'http://s/', location: { origin: 'http://app', pathname: '/x', href: 'http://app/x?y', assign: (u) => { to = u; } } });
+  sso.logoutEverywhere();
+  assert.strictEqual(to, 'http://s/saml/logout?returnTo=' + encodeURIComponent('http://app/x'));
+  sso.logoutEverywhere('http://app/bye');
+  assert.strictEqual(to, 'http://s/saml/logout?returnTo=' + encodeURIComponent('http://app/bye'));
+});
+
 test('createAuth (Vue 3 reactive state): loading -> user, groups, logout, errors', async () => {
   let user = { email: 'a@x.com', groups: ['Admins'] };
   const sso = { me: async () => user, logout: async () => {}, login() {} };

@@ -49,8 +49,10 @@ test('Java SsoFilter (mock servlet objects) against the real server', { skip: (!
       path.join(SRC, 'test/SsoFilterCheck.java')], { stdio: 'pipe' });
     await s.req('/saml/login?mode=ticket&returnTo=' + encodeURIComponent('http://localhost:8080/app/page.jsp'));
     const ticket = new URL((await s.acs(ATTRS)).headers.get('location')).searchParams.get('ticket');
+    await s.req('/saml/login?mode=ticket&returnTo=' + encodeURIComponent('http://localhost:8080/app/page.jsp'));
+    const ticket2 = new URL((await s.acs(ATTRS)).headers.get('location')).searchParams.get('ticket'); // second, for the timeout tests
     const base = `http://127.0.0.1:${s.server.address().port}`;
-    const { stdout } = await execFileAsync('java', ['-cp', `${out}:${SERVLET_JAR}`, 'SsoFilterCheck', base, 'sekret', ticket], { encoding: 'utf8' });
+    const { stdout } = await execFileAsync('java', ['-cp', `${out}:${SERVLET_JAR}`, 'SsoFilterCheck', base, 'sekret', ticket, ticket2], { encoding: 'utf8' });
     const q = (u) => encodeURIComponent(u);
     assert.ok(stdout.includes(`A.redirect=${base}/saml/login?mode=ticket&returnTo=${q('http://localhost:8080/app/page.jsp?x=1')} chained=false`), stdout);
     assert.ok(stdout.includes(`G.redirect=${base}/saml/login?mode=ticket&returnTo=${q('http://localhost:8080/app/p.jsp')}`), stdout);
@@ -59,6 +61,23 @@ test('Java SsoFilter (mock servlet objects) against the real server', { skip: (!
     assert.ok(stdout.includes(`E.redirect=${base}/saml/login?mode=ticket&returnTo=${q('http://localhost:8080/app/page.jsp?x=1')} session=false`), stdout);
     assert.ok(stdout.includes('B.redirect=/app/page.jsp?x=1 oldSessionInvalidated=true user=kim@corp.com'), stdout);
     assert.ok(stdout.includes('C.chained=true'), stdout);
+    assert.ok(stdout.includes(`N.redirect=${base}/saml/logout?returnTo=${q('http://localhost:8080/app/')} invalidated=true`), stdout);
+    assert.ok(stdout.includes('P.redirect=/app/login.jsp?returnTo=%2Fapp%2Fpage.jsp%3Fx%3D1'), stdout);
+    assert.ok(stdout.includes('Q.chained=true'), stdout);
+    assert.ok(stdout.includes(`R.redirect=${base}/saml/login?mode=ticket&returnTo=${q('http://localhost:8080/app/page.jsp?x=1')}`), stdout);
+    assert.ok(stdout.includes(`S.redirect=${base}/saml/login?mode=ticket&returnTo=${q('http://localhost:8080/app/')}`), stdout); // //evil.com refused
+    assert.ok(stdout.includes(`T.redirect=${base}/saml/login?mode=ticket&returnTo=${q('http://localhost:8080/app/')}`), stdout); // outside the app
+    assert.ok(stdout.includes('U.chained=true'), stdout);
+    assert.ok(stdout.includes('V.chained=false error=403'), stdout);
+    assert.ok(stdout.includes('W.chained=true error=0'), stdout);
+    assert.ok(stdout.includes('X.error=401'), stdout);
+    assert.ok(stdout.includes('Y.idle=1200 loginAt=true'), stdout);
+    assert.ok(stdout.includes('Z1.redirect=/app/app-password.jsp?returnTo=%2Fapp%2Fpage.jsp%3Fx%3D1 chained=false'), stdout);
+    assert.ok(stdout.includes('Z2.error=403 chained=false'), stdout);
+    assert.ok(stdout.includes('Z3.chained=true'), stdout);
+    assert.ok(stdout.includes('Z4.chained=true'), stdout);
+    assert.ok(stdout.includes('Z5.redirect=/app/app-password.jsp?returnTo=%2Fapp%2Fpage.jsp'), stdout);
+    assert.ok(stdout.includes(`Z6.chained=false invalidated=true redirect=${base}/saml/login?mode=ticket`), stdout);
     assert.ok(stdout.includes('H.chained=true error=0'), stdout);
     assert.ok(stdout.includes('I.chained=false error=403'), stdout);
     assert.ok(stdout.includes('J.chained=true error=0'), stdout);
