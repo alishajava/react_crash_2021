@@ -1,0 +1,38 @@
+# One Keycloak client per business system. Change client-id/secret/port per app.
+server:
+  port: 8090
+  servlet:
+    session:
+      timeout: 30m            # this system's own idle timeout (each system can differ)
+      cookie:
+        http-only: true
+        same-site: lax
+        # secure: true        # enable behind https
+
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          keycloak:
+            client-id: spring-app
+            client-secret: ${OIDC_CLIENT_SECRET:dev-spring-secret-change-me-1234}
+            authorization-grant-type: authorization_code
+            scope: openid,profile,email
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+        provider:
+          keycloak:
+            issuer-uri: ${OIDC_ISSUER:http://localhost:8180/realms/sso-demo}
+            user-name-attribute: preferred_username
+
+app:
+  sso:
+    # Ask the IdP for step-up (OTP) and refuse the login unless the token proves it.
+    acr-values: ${SSO_ACR_VALUES:mfa}
+    require-acr: ${SSO_REQUIRE_ACR:mfa}          # empty = do not check
+    groups-claim: ${SSO_GROUPS_CLAIM:groups}
+    # Absolute session limit (minutes) regardless of activity; 0 = off
+    absolute-timeout-minutes: ${SSO_ABSOLUTE_TIMEOUT:480}
+    # Only these groups may log in (empty = everyone who authenticates)
+    login-allowed-groups: ${SSO_LOGIN_GROUPS:Employees}
+    post-logout-uri: "{baseUrl}/"

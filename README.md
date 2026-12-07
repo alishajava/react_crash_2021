@@ -119,7 +119,7 @@ ISE에서: Administration → System → Settings → API Settings에서 **ERS (
 ### Vue, JSP, 넥사크로에서 SSO 사용하기
 
 [`clients/README.md`](clients/README.md)를 보세요. Vue 3 도우미(`clients/vue`), JSP/서블릿용 Java `SsoFilter`
-(`clients/jsp`), 넥사크로 연동(`clients/nexacro`)이 있습니다. 서버에는 `ALLOWED_RETURN_ORIGINS`
+(`clients/jsp`), 넥사크로 연동(`clients/nexacro`), Spring Security 직접 연동 예제([`clients/spring`](clients/spring/README.md))가 있습니다. 서버에는 `ALLOWED_RETURN_ORIGINS`
 (JSP/넥사크로는 `SSO_CLIENT_SECRET`도)가 필요합니다. `server/.env.example`을 참고하세요.
 
 ## 추가 문서
