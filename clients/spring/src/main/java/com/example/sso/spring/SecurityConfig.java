@@ -41,8 +41,10 @@ public class SecurityConfig {
             .authorizeRequests(a -> a
                 .antMatchers("/", "/error", "/healthz").permitAll()
                 // group based access, same idea as ACCESS_RULES in the Node server
-                .antMatchers("/admin/**").hasRole("Admins")
-                .anyRequest().authenticated())
+                .antMatchers("/admin/**").access("hasAuthority('OIDC_USER') and hasRole('Admins')")
+                // Only a real SSO (OIDC) login counts. A partner who logged in with an own password
+                // is "authenticated" too, but has no OIDC_USER authority -> sent to SSO login, never let in.
+                .anyRequest().hasAuthority("OIDC_USER"))
             .oauth2Login(o -> o
                 .authorizationEndpoint(e -> e.authorizationRequestResolver(
                         new AcrAuthorizationRequestResolver(repo, props.getAcrValues())))

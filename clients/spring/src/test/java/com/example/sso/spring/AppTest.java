@@ -65,4 +65,15 @@ class AppTest {
     @Test void partnerAreaIsClosedWithoutLogin() throws Exception {
         mvc.perform(get("/partner/home")).andExpect(status().is3xxRedirection());
     }
+
+    /** A logged-in partner (own password) must NOT reach the employee (SSO) area. */
+    @Test void partnerSessionCannotEnterEmployeeArea() throws Exception {
+        org.springframework.mock.web.MockHttpSession session = new org.springframework.mock.web.MockHttpSession();
+        mvc.perform(post("/partner/login").session(session).param("username", "partner").param("password", "partner1234").with(csrf()))
+           .andExpect(status().is3xxRedirection());
+        mvc.perform(get("/partner/home").session(session)).andExpect(status().isOk());
+        for (String path : new String[] {"/me", "/admin/home"}) {
+            mvc.perform(get(path).session(session)).andExpect(status().isForbidden());
+        }
+    }
 }

@@ -76,7 +76,7 @@ test('production refuses weak secrets and localhost IdP, warns about http', () =
   const app = createApp({ ...prod, APP_URL: 'http://sso.corp.com' });
   assert.ok(app.locals.summary.warnings.some((w) => /https/.test(w)));
   assert.ok(app.locals.summary.warnings.some((w) => /TRUST_PROXY/.test(w)));
-  assert.deepStrictEqual(createApp({ ...prod, TRUST_PROXY: '1', SESSION_DIR: require('node:os').tmpdir() + '/sso-test-sessions' }).locals.summary.warnings, []);
+  assert.deepStrictEqual(createApp({ ...prod, TRUST_PROXY: '1', LOGIN_ALLOWED_GROUPS: 'Employees', SESSION_DIR: require('node:os').tmpdir() + '/sso-test-sessions' }).locals.summary.warnings, []);
 });
 
 test('audit log records login without secrets', async () => {
@@ -170,4 +170,10 @@ test('LOGIN_ALLOWED_GROUPS: employees may use SSO, others are refused with sso=d
     assert.strictEqual(ok.headers.get('location'), '/home');
     assert.strictEqual((await s2.req('/api/me')).status, 200);
   } finally { s2.close(); }
+});
+
+test('production warns when SSO is not limited to the employee group (partners must not get SSO)', () => {
+  const prod = { ...baseEnv, NODE_ENV: 'production', SESSION_SECRET: 'x'.repeat(40), APP_URL: 'https://sso.corp.com', TRUST_PROXY: '1' };
+  assert.ok(createApp(prod).locals.summary.warnings.some((w) => /LOGIN_ALLOWED_GROUPS/.test(w)));
+  assert.ok(!createApp({ ...prod, LOGIN_ALLOWED_GROUPS: 'Employees' }).locals.summary.warnings.some((w) => /LOGIN_ALLOWED_GROUPS/.test(w)));
 });
