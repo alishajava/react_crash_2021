@@ -1,0 +1,87 @@
+{
+  "realm": "sso-demo",
+  "enabled": true,
+  "sslRequired": "none",
+  "displayName": "SSO Demo",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "groups": [
+    { "name": "Employees" },
+    { "name": "Admins" }
+  ],
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\":[{\"name\":\"username\"},{\"name\":\"email\"},{\"name\":\"firstName\",\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"lastName\",\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}}],\"unmanagedAttributePolicy\":\"ENABLED\"}"
+          ]
+        }
+      }
+    ]
+  },
+  "users": [
+    {
+      "username": "hong",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "hong@corp.example",
+      "firstName": "길동",
+      "lastName": "홍",
+      "attributes": {
+        "displayName": ["홍길동"],
+        "employeeNumber": ["E1001"],
+        "department": ["개발팀"],
+        "title": ["팀장"]
+      },
+      "credentials": [{ "type": "password", "value": "hong1234", "temporary": false }],
+      "groups": ["/Employees", "/Admins"]
+    },
+    {
+      "username": "kim",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "kim@corp.example",
+      "firstName": "영희",
+      "lastName": "김",
+      "attributes": {
+        "displayName": ["김영희"],
+        "employeeNumber": ["E2002"],
+        "department": ["인사팀"],
+        "title": ["대리"]
+      },
+      "credentials": [{ "type": "password", "value": "kim1234", "temporary": false }],
+      "groups": ["/Employees"]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "http://localhost:3000/saml/metadata",
+      "name": "SSO server (SP)",
+      "protocol": "saml",
+      "enabled": true,
+      "redirectUris": ["http://localhost:3000/saml/acs"],
+      "baseUrl": "http://localhost:3000",
+      "frontchannelLogout": true,
+      "attributes": {
+        "saml.assertion.signature": "true",
+        "saml.server.signature": "false",
+        "saml.client.signature": "false",
+        "saml.force.post.binding": "true",
+        "saml_name_id_format": "email",
+        "saml.authnstatement": "true",
+        "saml_assertion_consumer_url_post": "http://localhost:3000/saml/acs",
+        "saml_idp_initiated_sso_url_name": "sso-demo"
+      },
+      "protocolMappers": [
+        { "name": "email", "protocol": "saml", "protocolMapper": "saml-user-property-mapper", "config": { "user.attribute": "email", "attribute.name": "email", "attribute.nameformat": "Basic", "friendly.name": "email" } },
+        { "name": "displayName", "protocol": "saml", "protocolMapper": "saml-user-attribute-mapper", "config": { "user.attribute": "displayName", "attribute.name": "displayName", "attribute.nameformat": "Basic" } },
+        { "name": "employeeNumber", "protocol": "saml", "protocolMapper": "saml-user-attribute-mapper", "config": { "user.attribute": "employeeNumber", "attribute.name": "employeeNumber", "attribute.nameformat": "Basic" } },
+        { "name": "department", "protocol": "saml", "protocolMapper": "saml-user-attribute-mapper", "config": { "user.attribute": "department", "attribute.name": "department", "attribute.nameformat": "Basic" } },
+        { "name": "title", "protocol": "saml", "protocolMapper": "saml-user-attribute-mapper", "config": { "user.attribute": "title", "attribute.name": "title", "attribute.nameformat": "Basic" } },
+        { "name": "memberOf", "protocol": "saml", "protocolMapper": "saml-group-membership-mapper", "config": { "attribute.name": "memberOf", "attribute.nameformat": "Basic", "single": "false", "full.path": "false" } }
+      ]
+    }
+  ]
+}

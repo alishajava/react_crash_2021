@@ -5,6 +5,7 @@ const passport = require('passport');
 const { Strategy: SamlStrategy } = require('@node-saml/passport-saml');
 const { createHrResolver } = require('./hr');
 const { loadIdpMetadata } = require('./idp-metadata');
+const { mergeRepeatedAttributes } = require('./saml-attrs');
 const { FileSessionStore } = require('./file-session-store');
 
 const USER_FIELDS = ['id', 'email', 'name', 'employeeId', 'department', 'title', 'manager', 'hrSource'];
@@ -176,6 +177,7 @@ function createApp(envIn = process.env, { log = console.log } = {}) {
       (profile, done) => {
         const assertionXml = typeof profile.getAssertionXml === 'function' ? profile.getAssertionXml() : '';
         const assertionId = (/<(?:\w+:)?Assertion\b[^>]*\sID="([^"]+)"/.exec(assertionXml) || [])[1];
+        mergeRepeatedAttributes(profile, assertionXml);
         if (assertionSeenBefore(assertionId)) return done(new Error('SAML assertion was already used (replay)'));
         const attr = (names, defaults) => {
           for (const n of (names ? names.split(',').map((x) => x.trim()) : defaults)) {
