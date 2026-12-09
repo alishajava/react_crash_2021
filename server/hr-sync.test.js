@@ -78,3 +78,47 @@ test('HR sync: field mapping, status values, paging, duplicate and missing ids',
   assert.throws(() => config({}), /HR_SYNC_URL/);
   assert.throws(() => config({ HR_SYNC_URL: 'x', HR_SYNC_FIELD_MAP: '{' }), /HR_SYNC_FIELD_MAP/);
 });
+
+test('HR sync from a DB view: same rules as REST (field map, leavers, safety stop)', { skip: !sqlite && 'needs node:sqlite' }, async () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const { createSqliteViewReader } = require('./hr-sync/sqlite-view-reader');
+  // the HR/NAC side: a table and the view they expose to us (Oracle-style upper-case columns)
+  const src = new DatabaseSync(':memory:');
+  src.exec(`CREATE TABLE emp (EMP_NO TEXT, EMP_NM TEXT, MAIL TEXT, DEPT_NM TEXT, POS_NM TEXT, MGR_NO TEXT, STAT_CD TEXT);
+            CREATE VIEW HR_EMP_V AS SELECT * FROM emp;`);
+  const add = src.prepare('INSERT INTO emp VALUES (?,?,?,?,?,?,?)');
+  add.run('E1001', '홍길동', 'hong@corp.example', '개발팀', '과장', null, 'W');
+  add.run('E1002', '김영희', 'kim@corp.example', '인사팀', '대리', 'E1001', 'W');
+  add.run('E1003', '이철수', 'lee@corp.example', '영업팀', '사원', 'E1001', 'R'); // R = retired
+
+  const reader = createSqliteViewReader(src);
+  const a = sqlite.createSqliteAdapter();
+  const log = () => {};
+  try {
+    const cfg = config({
+      HR_SYNC_SOURCE: 'view', HR_SYNC_VIEW: 'HR_EMP_V', HR_SYNC_ACTIVE_VALUES: 'W',
+      HR_SYNC_FIELD_MAP: JSON.stringify({ employeeId: 'EMP_NO', name: 'EMP_NM', email: 'MAIL', department: 'DEPT_NM', title: 'POS_NM', manager: 'MGR_NO', status: 'STAT_CD' }),
+    });
+    let r = await syncOnce({ cfg, db: a, reader, log });
+    assert.deepStrictEqual([r.inserted, r.updated, r.deactivated], [3, 0, 0]);
+    const rows = q(a, 'SELECT employee_id, department, manager_id, active FROM hr_employee ORDER BY employee_id');
+    assert.deepStrictEqual(rows.map((x) => [x.employee_id, x.department, x.manager_id, x.active]),
+      [['E1001', '개발팀', null, 1], ['E1002', '인사팀', 'E1001', 1], ['E1003', '영업팀', 'E1001', 0]]);
+
+    src.exec("DELETE FROM emp WHERE EMP_NO = 'E1002'");
+    r = await syncOnce({ cfg, db: a, reader, log });
+    assert.strictEqual(r.deactivated, 1);
+
+    src.exec('DELETE FROM emp'); // view suddenly empty (broken grant, wrong schema...) -> nothing changes
+    await assert.rejects(syncOnce({ cfg, db: a, reader, log }), /Nothing was changed/);
+    assert.strictEqual(q(a, 'SELECT COUNT(*) AS n FROM hr_employee WHERE active = 1')[0].n, 1);
+  } finally { a.close(); src.close(); }
+});
+
+test('HR sync config: view source needs a safe view name, REST needs a URL', () => {
+  assert.throws(() => config({ HR_SYNC_SOURCE: 'view' }), /HR_SYNC_VIEW/);
+  assert.throws(() => config({ HR_SYNC_SOURCE: 'view', HR_SYNC_VIEW: 'emp; DROP TABLE x' }), /HR_SYNC_VIEW/);
+  assert.strictEqual(config({ HR_SYNC_SOURCE: 'view', HR_SYNC_VIEW: 'HRADM.HR_EMP_V' }).view, 'HRADM.HR_EMP_V');
+  assert.throws(() => config({}), /HR_SYNC_URL/);
+  assert.throws(() => config({ HR_SYNC_SOURCE: 'ftp' }), /HR_SYNC_SOURCE/);
+});

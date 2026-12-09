@@ -1,4 +1,5 @@
-// HR sync: read employees from the HR REST API (list) and copy them into the database tables that the
+// HR sync: read employees from the HR source (REST API list, or a DB view the NAC/HR side opens to us)
+// and copy them into the database tables that the
 // business systems read. Run by a scheduler (Windows Task Scheduler / cron / --every). The SSO server itself
 // never calls the HR system at login; it only says WHO logged in (employee number / email).
 const FIELDS = ['employeeId', 'name', 'email', 'department', 'title', 'manager', 'status'];
@@ -11,9 +12,17 @@ function config(env = process.env) {
   if (env.HR_SYNC_FIELD_MAP) {
     try { map = { ...map, ...JSON.parse(env.HR_SYNC_FIELD_MAP) }; } catch { throw new Error('HR_SYNC_FIELD_MAP must be valid JSON'); }
   }
-  if (!env.HR_SYNC_URL) throw new Error('HR_SYNC_URL is required (the REST endpoint that lists all employees)');
+  const source = (env.HR_SYNC_SOURCE || 'rest').toLowerCase();
+  if (source !== 'rest' && source !== 'view') throw new Error('HR_SYNC_SOURCE must be "rest" or "view"');
+  if (source === 'rest' && !env.HR_SYNC_URL) throw new Error('HR_SYNC_URL is required (the REST endpoint that lists all employees)');
+  const view = env.HR_SYNC_VIEW || '';
+  if (source === 'view' && !/^[A-Za-z_][A-Za-z0-9_$#]*(\.[A-Za-z_][A-Za-z0-9_$#]*)?$/.test(view)) {
+    throw new Error('HR_SYNC_VIEW must be a view name like HR_EMP_V or SCHEMA.HR_EMP_V');
+  }
   return {
-    url: env.HR_SYNC_URL,
+    source,
+    view, // HR_SYNC_SOURCE=view: the view we SELECT from (read-only account)
+    url: env.HR_SYNC_URL || '',
     root: env.HR_SYNC_ROOT || '', // dot path to the array in the response ("items", "data.list"); empty = response is the array
     next: env.HR_SYNC_NEXT || '', // dot path to the next-page URL, if the API pages its list
     map,
@@ -58,9 +67,20 @@ function toRecord(raw, cfg) {
   return r;
 }
 
-/** One sync run. `db` is an adapter: knownCount(), apply({ upserts, deactivateMissing }). Returns a summary. */
-async function syncOnce({ cfg, db, log = console.log }) {
-  const raw = await fetchAll(cfg);
+/**
+ * One sync run. `db` is the target adapter: knownCount(), apply({ records, seenIds }).
+ * `reader` is the view-source adapter (readAll(view) -> rows) when HR_SYNC_SOURCE=view.
+ * The same safety rules apply to both sources. Returns a summary.
+ */
+async function syncOnce({ cfg, db, reader, log = console.log }) {
+  let raw;
+  if (cfg.source === 'view') {
+    if (!reader) throw new Error('HR_SYNC_SOURCE=view needs a view reader for your database');
+    raw = await reader.readAll(cfg.view);
+    if (!Array.isArray(raw)) throw new Error('view reader did not return a list');
+  } else {
+    raw = await fetchAll(cfg);
+  }
   const records = []; const skipped = [];
   const seen = new Set();
   for (const item of raw) {
@@ -72,9 +92,9 @@ async function syncOnce({ cfg, db, log = console.log }) {
   // Safety: a broken API answer (empty list, error page parsed as empty) must not deactivate everybody.
   const known = await db.knownCount();
   if (known > 0 && records.length < known * cfg.minRatio) {
-    throw new Error(`HR API returned ${records.length} employees but ${known} are known (< ${Math.round(cfg.minRatio * 100)}%). Nothing was changed.`);
+    throw new Error(`HR source returned ${records.length} employees but ${known} are known (< ${Math.round(cfg.minRatio * 100)}%). Nothing was changed.`);
   }
-  if (records.length === 0) throw new Error('HR API returned no usable employees. Nothing was changed.');
+  if (records.length === 0) throw new Error('HR source returned no usable employees. Nothing was changed.');
   const result = await db.apply({ records, seenIds: [...seen] });
   const summary = { fetched: raw.length, applied: records.length, skipped: skipped.length, ...result };
   log(`[hr-sync] ${JSON.stringify(summary)}`);
