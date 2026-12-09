@@ -124,7 +124,7 @@ ISE에서: Administration → System → Settings → API Settings에서 **ERS (
 
 ## 추가 문서
 
-- 인사정보 동기화(REST → DB)와 SSO 의 역할: [docs/hr-sync.md](docs/hr-sync.md)
+- 인사정보 동기화(REST 또는 DB View → DB)와 SSO 의 역할: [docs/hr-sync.md](docs/hr-sync.md) · Java/Spring 배치: [hr-sync-spring](hr-sync-spring/README.md)
 - Keycloak 담당자 요청서: [docs/request-keycloak-admin.md](docs/request-keycloak-admin.md)
 - OIDC + OTP(MFA)는 [docs/keycloak.md](docs/keycloak.md) 의 "4-1" 항목
 - Keycloak을 IdP로 쓰기: [docs/keycloak.md](docs/keycloak.md) (설정 파일 `keycloak/realm-sso-demo.json`)

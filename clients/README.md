@@ -108,7 +108,7 @@ IdP가 로그아웃 연동을 지원하면(메타데이터에 로그아웃 주�
 
 - **SSO 서버**: `.env` 에 `LOGIN_ALLOWED_GROUPS=Employees` (쉼표로 여러 그룹). 이 그룹이 없는 사용자는 SSO 로그인이 거부되고 앱으로 `?sso=denied` 와 함께 돌려보내집니다(세션 생성 없음, 감사 로그 `login_denied`).
   Keycloak 에서 임직원만 `Employees` 그룹(토큰의 `groups`)에 들어 있어야 합니다. 협력사는 Keycloak 계정이 없거나 이 그룹이 없어야 합니다.
-- **Spring Security 앱**: `app.sso.login-allowed-groups`(기본 `Employees`)로 같은 제한을 하며, 협력사가 개별 비밀번호로 로그인한 세션은 임직원 영역(`/me`, `/admin/**` 등)에서 403으로 막힙니다(`OIDC_USER` 권한 필요). 반대로 SSO 임직원은 협력사 로그인 영역(`/partner/**`)에 들어가지 못합니다.
+- **Spring Security 앱**: `app.sso.login-allowed-groups`(기본 `Employees`)로 같은 제한을 하며, 협력사가 개별 비밀번호로 로그인한 세션은 임직원 영역(`/me`, `/admin/**` 등)에서 403으로 막힙니다(`SSO_LOGIN` 권한 필요: SSO 로그인 때만 붙음). 반대로 SSO 임직원은 협력사 로그인 영역(`/partner/**`)에 들어가지 못합니다.
 - **JSP**: 로그인 페이지에 "임직원 SSO"와 "협력사 아이디/비밀번호"를 같이 보여 주는 예제가 `clients/jsp/examples/hybrid/` 에 있습니다 (필터 `loginPage`, `localAuthAttribute`).
 - **Vue / React**: 로그인 화면에 SSO 버튼과 앱 자체 로그인 폼을 같이 두고, 앱 자체 로그인 사용자는 앱이 따로 관리합니다. SSO 결과 `?sso=denied` 를 받으면 "임직원 전용" 안내를 보여 주세요(React 예제에 반영).
 - **Nexacro**: 로그인 화면에서 임직원/협력사를 선택하게 하고, 협력사 거래는 서버(JSP)의 앱 자체 로그인 세션으로 보호합니다.

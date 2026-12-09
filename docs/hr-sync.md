@@ -1,4 +1,4 @@
-# 인사정보 동기화 (REST → DB) 와 SSO 의 역할
+# 인사정보 동기화 (REST 또는 DB View → DB) 와 SSO 의 역할
 
 ## 구조
 
@@ -65,6 +65,37 @@ schtasks /Create /SC HOURLY /TN "HrSync" /TR "cmd /c cd /d C:\sso\app\server && 
 실패(종료 코드 1)는 로그의 `[hr-sync] FAILED:` 줄로 확인하고, 작업 스케줄러/모니터링에서 알림을 거세요.
 
 연습: `npm run dev-nac` 로 가짜 인사 API 를 띄우고 `HR_SYNC_URL=http://127.0.0.1:9060/api/users`, `HR_SYNC_ROOT=items`, `HR_SYNC_API_TOKEN=dev-token`, `HR_SYNC_FIELD_MAP={"manager":"manager"}` 로 실행해 보세요.
+
+## Java/Spring 배치 버전 (`hr-sync-spring/`)
+
+같은 규칙의 동기화를 **Java/Spring Boot 배치**로도 만들었습니다. REST 방식과 DB View 방식을 설정 하나(`hr-sync.source: rest | view`)로 고르고, JDBC 를 쓰므로 Oracle · MSSQL · MySQL · PostgreSQL 등 **드라이버만 추가하면 어느 DB 든** 동작합니다. 업무 시스템이 Java 라면 이 버전을 권장합니다. 사용법: [hr-sync-spring/README.md](../hr-sync-spring/README.md)
+
+## 인사정보를 DB View 로 받는 경우
+
+NAC/인사 쪽이 REST 대신 **DB View** 를 열어 주는 경우도 같은 스케줄러로 처리합니다. 읽는 곳만 바뀌고, 필드 매핑·재직 상태·퇴사자 `active=0`·안전장치(빈 결과나 50% 미만이면 아무것도 바꾸지 않음)·트랜잭션 규칙은 REST 와 똑같습니다.
+
+```
+HR_SYNC_SOURCE=view
+HR_SYNC_VIEW=HRADM.HR_EMP_V          # 스키마.뷰 이름 (영문/숫자/_ 만 허용)
+HR_SYNC_FIELD_MAP={"employeeId":"EMP_NO","name":"EMP_NM","email":"MAIL","department":"DEPT_NM","title":"POS_NM","manager":"MGR_NO","status":"STAT_CD"}
+HR_SYNC_ACTIVE_VALUES=W              # 재직을 뜻하는 상태 코드
+```
+
+- **읽기 전용 계정**으로 View 에 `SELECT` 권한만 받으세요. 우리 쪽은 View 전체를 한 번에 `SELECT * FROM <View>` 합니다.
+- Oracle 은 컬럼 이름을 **대문자**로 돌려주므로 `HR_SYNC_FIELD_MAP` 도 대문자로 씁니다.
+- View 를 읽는 리더는 지금 **시연용 SQLite**(`hr-sync/sqlite-view-reader.js`)만 있습니다. 실제 DB(Oracle 등)는 같은 약속(`readAll(뷰이름)` → 행 목록)으로 그 DB 드라이버를 써서 작성해야 하므로, **View 가 있는 DB 종류**를 알려 주세요.
+
+**REST 와 View 중 고를 수 있다면**
+
+| | REST API | DB View |
+|---|---|---|
+| 연결 | HTTPS 한 개 (방화벽 단순) | DB 포트 개방 + DB 계정/드라이버 필요 |
+| 변경 영향 | API 형식이 계약이라 비교적 안정 | 원천 테이블/컬럼 변경에 직접 영향 |
+| 보안 | 토큰, 필요한 필드만 노출 | DB 계정 관리, View 로 컬럼 제한 필요 |
+| 대량 처리 | 페이지 나눔 필요 | 한 번에 읽기 쉬움 |
+
+선택권이 있다면 **REST 를 권장**합니다. View 만 가능하면 위 설정으로 같은 결과를 얻습니다.
+업무 시스템이 View 를 **직접** 조회하게(동기화 없이) 하는 것도 가능하지만, 인사 DB 가 멈추면 업무 시스템도 함께 멈추고 DB 계정이 시스템마다 늘어나므로 권하지 않습니다.
 
 ## 운영 DB 어댑터 (필요)
 

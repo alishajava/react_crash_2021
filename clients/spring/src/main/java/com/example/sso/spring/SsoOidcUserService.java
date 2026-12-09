@@ -19,9 +19,14 @@ import org.springframework.security.oauth2.core.oidc.user.OidcUser;
  * Runs after the ID token is validated (signature, issuer, audience, nonce are done by Spring).
  * 1) refuses the login unless the token proves OTP (acr / amr)
  * 2) refuses the login unless the user is in an allowed group
- * 3) maps the groups claim to ROLE_<group> authorities
+ * 3) maps the groups claim to ROLE_<group> authorities and adds SSO_LOGIN
  */
 public class SsoOidcUserService extends OidcUserService {
+    /**
+     * Marks "logged in through SSO (OIDC)". Added by us on purpose: Spring's own default authority differs by
+     * version (ROLE_USER up to 5.6, OIDC_USER from 5.7), and a ROLE_USER check would also let partners in.
+     */
+    public static final String SSO_LOGIN = "SSO_LOGIN";
     private final SsoProperties props;
 
     public SsoOidcUserService(SsoProperties props) {
@@ -47,6 +52,7 @@ public class SsoOidcUserService extends OidcUserService {
         }
 
         Collection<GrantedAuthority> authorities = new ArrayList<>(user.getAuthorities());
+        authorities.add(new SimpleGrantedAuthority(SSO_LOGIN));
         for (String g : groups) {
             authorities.add(new SimpleGrantedAuthority("ROLE_" + g));
         }

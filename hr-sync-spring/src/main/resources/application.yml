@@ -1,0 +1,45 @@
+# HR sync batch. Put real values in an external file next to the jar (application.yml in the same folder)
+# or environment variables (HR_SYNC_REST_URL ...). Never commit passwords/tokens.
+
+spring:
+  main:
+    web-application-type: none          # batch, no web server
+  # TARGET database = the DB the business systems read (table hr_employee, see sql/hr_employee.sql)
+  datasource:
+    url: ${HR_TARGET_DB_URL:jdbc:h2:file:./hr-demo;MODE=Oracle}
+    username: ${HR_TARGET_DB_USER:sa}
+    password: ${HR_TARGET_DB_PASSWORD:}
+  sql:
+    init:
+      mode: never                        # create the table with sql/hr_employee.sql (DBA), not automatically
+
+hr-sync:
+  source: ${HR_SYNC_SOURCE:rest}         # rest | view
+  run-once: ${HR_SYNC_RUN_ONCE:true}     # true: run once and exit (Task Scheduler). false: stay up and use cron
+  cron: "0 7 * * * *"                    # sec min hour day month weekday (every hour at :07)
+  min-ratio: 0.5                         # source returns < 50% of known employees -> nothing changes
+  active-values: []                      # e.g. [W, ACTIVE]; empty = everybody in the list is active
+  field-map:                             # our field: source field (REST dot path / view column)
+    employeeId: employeeId
+    name: name
+    email: email
+    department: department
+    title: title
+    manager: manager
+    status: status
+
+  rest:
+    url: ${HR_SYNC_REST_URL:}
+    root: items                          # where the list is in the response ("" = response is the list)
+    next: ""                             # next-page URL path if the API pages ("" = single page)
+    token: ${HR_SYNC_REST_TOKEN:}        # Bearer token, or username/password for Basic
+    username: ${HR_SYNC_REST_USER:}
+    password: ${HR_SYNC_REST_PASSWORD:}
+    timeout-ms: 15000
+
+  view:
+    name: ${HR_SYNC_VIEW:HR_EMP_V}       # VIEW or SCHEMA.VIEW
+    url: ${HR_SYNC_VIEW_DB_URL:}         # JDBC URL of the HR database (READ-ONLY account)
+    username: ${HR_SYNC_VIEW_DB_USER:}
+    password: ${HR_SYNC_VIEW_DB_PASSWORD:}
+    query-timeout-seconds: 60

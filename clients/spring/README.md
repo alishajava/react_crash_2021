@@ -3,7 +3,7 @@
 Spring Security 기반 업무 시스템이 **SSO 서버를 거치지 않고 Keycloak에 직접** 붙는 예제입니다.
 (Node SSO 서버 + `SsoFilter` 방식과는 별개의 선택지입니다.)
 
-- Spring Boot 2.7.18 = Spring Security 5.8, **Java 8**, javax.servlet
+- **Spring Boot 2.5.3 = Spring Security 5.5.1, Java 8 (8u202)**, javax.servlet — 현장 버전에 맞춤
 - 로그인: `oauth2Login()` (Authorization Code + PKCE S256 + state + nonce)
 - OTP(MFA): 운영 흐름은 NAC 인증·OTP가 Keycloak 세션 생성 **앞**에서 끝나므로 기본값은 비어 있음(Keycloak 세션을 신뢰). 값을 주면 요청에 `acr_values`를 붙이고 ID 토큰의 `acr`/`amr`을 검사해 거부(데모 realm용)
 - 그룹: `groups` 클레임 → `ROLE_<그룹>` (`/admin/**` 는 `Admins`만)
@@ -42,6 +42,14 @@ kim 은 Admins가 아니라 `/admin/home` 이 403, OTP가 미등록이면 Keyclo
 - 미확인: 실제 운영 Keycloak, 협력사 계정 DB 연동, **Back-channel logout**(다른 앱 세션 동시 종료)
 
 ## 버전별 참고
-- **Spring Security 5.x / Boot 2.x**: 그대로 사용
+- **Spring Security 5.2 이상 / Boot 2.2 이상**: 그대로 사용 (현장: Boot 2.5.3 / Security 5.5.1 로 실제 Keycloak 로그인까지 확인)
+  - PKCE: 5.7 의 `withPkce()` 가 없으므로 `AcrAuthorizationRequestResolver` 가 직접 붙입니다(5.7 이상에서도 동작).
+  - SSO 로그인 표시: 5.5 는 OIDC 사용자에게 `ROLE_USER`, 5.7 부터 `OIDC_USER` 를 주므로 버전에 의존하지 않도록 우리 코드가 `SSO_LOGIN` 권한을 직접 붙이고 임직원 영역은 이것으로 검사합니다(`ROLE_USER` 로 검사하면 협력사도 통과하므로 쓰지 마세요).
 - **Spring Security 6 / Boot 3** (Java 17, jakarta): `javax.servlet` → `jakarta.servlet`, `antMatcher`/`authorizeRequests` → `securityMatcher`/`authorizeHttpRequests`. Back-channel logout은 6.2+ 의 `oidcLogout()` 으로 가능
 - **Spring Security 3.x/4.x (XML 설정)**: `oauth2Login` 이 없으므로 이 방식은 불가 — `clients/jsp`의 `SsoFilter` 방식을 사용
+
+## Java 8u202 참고
+- 8u202 는 TLS 1.2 까지 지원합니다(TLS 1.3 은 8u261 부터). 업체 Keycloak 이 TLS 1.3 전용이면 접속이 안 되니 TLS 1.2 허용 여부를 확인하세요.
+- 사내 CA 로 발급된 Keycloak 인증서는 JDK 의 `cacerts` 에 등록해야 합니다:
+  `keytool -importcert -alias corp-ca -file corp-ca.crt -keystore "%JAVA_HOME%\jre\lib\security\cacerts" -storepass changeit`
+- Spring Boot 2.5.x 는 지원이 끝난 버전이라 보안 패치가 더 나오지 않습니다. 당장 바꿀 필요는 없지만, 올릴 수 있으면 2.7.x(Java 8 유지 가능)를 권합니다. 이 예제는 2.7 에서도 그대로 동작합니다.

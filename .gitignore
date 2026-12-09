@@ -35,3 +35,5 @@ server/dev-idp/.keys.json
 # JSP demo build output
 clients/jsp/build/
 clients/spring/target/
+hr-sync-spring/target/
+hr-sync-spring/hrdemo*
