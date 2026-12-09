@@ -1,0 +1,28 @@
+# Profile "partner-sso": partners log in through the EXISTING SSO (OIDC) instead of this app's own password.
+#   java -jar app.jar --spring.profiles.active=partner-sso      (or SPRING_PROFILES_ACTIVE=partner-sso)
+# Employees still use the new Keycloak (registration "keycloak" in application.yml).
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          partner-sso:
+            client-id: ${PARTNER_SSO_CLIENT_ID:spring-app-partner}
+            client-secret: ${PARTNER_SSO_CLIENT_SECRET:dev-partner-secret-change-me-1234}
+            authorization-grant-type: authorization_code
+            scope: openid,profile,email
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+        provider:
+          partner-sso:
+            issuer-uri: ${PARTNER_SSO_ISSUER:http://localhost:8180/realms/legacy-sso}
+            user-name-attribute: preferred_username
+
+app:
+  partner:
+    login-mode: sso
+    registration-id: partner-sso
+    # At least one rule is REQUIRED (startup fails otherwise): an employee who still has an account in the
+    # existing SSO must not get in that way, it would skip NAC + OTP. Ask the SSO team which claim tells them apart.
+    allow-rule: ${PARTNER_ALLOW_RULE:userType:PARTNER}      # only these users (recommended)
+    deny-rule: ${PARTNER_DENY_RULE:}                         # e.g. userType:EMP
+    deny-email-domains: ${PARTNER_DENY_EMAIL_DOMAINS:corp.example}   # employee mail domain(s), comma separated

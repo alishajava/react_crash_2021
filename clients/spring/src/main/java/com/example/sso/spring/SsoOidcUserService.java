@@ -27,16 +27,38 @@ public class SsoOidcUserService extends OidcUserService {
      * version (ROLE_USER up to 5.6, OIDC_USER from 5.7), and a ROLE_USER check would also let partners in.
      */
     public static final String SSO_LOGIN = "SSO_LOGIN";
+    /** Marks "partner logged in through the existing SSO". Never gives SSO_LOGIN (employee area). */
+    public static final String PARTNER_SSO_LOGIN = "PARTNER_SSO_LOGIN";
     private final SsoProperties props;
+    private final PartnerProperties partner;
 
     public SsoOidcUserService(SsoProperties props) {
+        this(props, new PartnerProperties());
+    }
+
+    public SsoOidcUserService(SsoProperties props, PartnerProperties partner) {
         this.props = props;
+        this.partner = partner;
     }
 
     @Override
     public OidcUser loadUser(OidcUserRequest request) throws OAuth2AuthenticationException {
         OidcUser user = super.loadUser(request);
-        OidcIdToken token = request.getIdToken();
+        if (partner.isSso() && partner.getRegistrationId().equals(request.getClientRegistration().getRegistrationId())) {
+            return partnerUser(user, request.getIdToken());
+        }
+        return employeeUser(user, request.getIdToken());
+    }
+
+    /** Partner through the EXISTING SSO: only ROLE_PARTNER, employees refused. */
+    OidcUser partnerUser(OidcUser user, OidcIdToken token) {
+        PartnerRules.check(new java.util.HashMap<>(user.getClaims()), partner);
+        String nameAttr = user.getClaims().containsKey("preferred_username") ? "preferred_username" : "sub";
+        return new DefaultOidcUser(PartnerRules.authorities(), token, user.getUserInfo(), nameAttr);
+    }
+
+    /** Employee through the new Keycloak (NAC + OTP). */
+    OidcUser employeeUser(OidcUser user, OidcIdToken token) {
 
         if (!mfaSatisfied(token)) {
             throw denied("mfa_required");
@@ -63,14 +85,18 @@ public class SsoOidcUserService extends OidcUserService {
     boolean mfaSatisfied(OidcIdToken token) {
         String rule = props.getRequireAcr();
         if (rule == null || rule.trim().isEmpty()) return true;
-        String claim = "acr";
-        String values = rule.trim();
-        int i = values.indexOf(':');
-        if (i > 0) { claim = values.substring(0, i); values = values.substring(i + 1); }
-        Set<String> accepted = new HashSet<>();
-        for (String v : values.split("\\|")) accepted.add(v.trim());
+        return matches(token.getClaims(), rule.trim().contains(":") ? rule.trim() : "acr:" + rule.trim());
+    }
 
-        Object got = token.getClaims().get(claim);
+    /** claim:value1|value2 - true when the claim (string or list) contains one of the values */
+    static boolean matches(java.util.Map<String, Object> claims, String rule) {
+        String r = rule.trim();
+        int i = r.indexOf(':');
+        if (i <= 0) throw new IllegalStateException("rule must look like claim:value1|value2 (got: " + rule + ")");
+        String claim = r.substring(0, i).trim();
+        Set<String> accepted = new HashSet<>();
+        for (String v : r.substring(i + 1).split("\\|")) accepted.add(v.trim());
+        Object got = claims.get(claim);
         if (got instanceof Collection) {
             for (Object o : (Collection<?>) got) if (accepted.contains(String.valueOf(o))) return true;
             return false;
@@ -96,6 +122,7 @@ public class SsoOidcUserService extends OidcUserService {
     }
 
     private static OAuth2AuthenticationException denied(String code) {
-        return new OAuth2AuthenticationException(new OAuth2Error(code));
+        // with a description: a null message breaks error pages that print it
+        return new OAuth2AuthenticationException(new OAuth2Error(code, "Login refused: " + code, null), "Login refused: " + code);
     }
 }

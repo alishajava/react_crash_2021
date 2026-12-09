@@ -37,3 +37,13 @@ app:
     # Only these groups may log in (empty = everyone who authenticates)
     login-allowed-groups: ${SSO_LOGIN_GROUPS:Employees}
     post-logout-uri: "{baseUrl}/"
+
+  # How partners (business partners / vendors) log in. Employees ALWAYS use the new Keycloak above.
+  partner:
+    login-mode: form       # form = this app's own id/password | sso = the existing SSO: run with profile "partner-sso"
+    registration-id: partner-sso
+    # sso mode REQUIRES at least one rule, otherwise startup fails: an employee who still has an account in the
+    # existing SSO could log in there and skip NAC + OTP.
+    allow-rule: ${PARTNER_ALLOW_RULE:}            # recommended, e.g. userType:PARTNER|VENDOR
+    deny-rule: ${PARTNER_DENY_RULE:}              # e.g. userType:EMP
+    deny-email-domains: ${PARTNER_DENY_EMAIL_DOMAINS:}   # e.g. corp.example (employee mail domain)

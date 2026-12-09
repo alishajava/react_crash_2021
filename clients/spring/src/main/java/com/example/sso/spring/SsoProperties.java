@@ -12,6 +12,8 @@ public class SsoProperties {
     private int absoluteTimeoutMinutes = 0;
     private List<String> loginAllowedGroups = new ArrayList<>();
     private String postLogoutUri = "{baseUrl}/";
+    /** spring.security.oauth2.client.registration.<id> of the new Keycloak (employees) */
+    private String registrationId = "keycloak";
 
     public String getAcrValues() { return acrValues; }
     public void setAcrValues(String v) { this.acrValues = v; }
@@ -23,6 +25,8 @@ public class SsoProperties {
     public void setAbsoluteTimeoutMinutes(int v) { this.absoluteTimeoutMinutes = v; }
     public List<String> getLoginAllowedGroups() { return loginAllowedGroups; }
     public void setLoginAllowedGroups(List<String> v) { this.loginAllowedGroups = v; }
+    public String getRegistrationId() { return registrationId; }
+    public void setRegistrationId(String v) { this.registrationId = v; }
     public String getPostLogoutUri() { return postLogoutUri; }
     public void setPostLogoutUri(String v) { this.postLogoutUri = v; }
 }

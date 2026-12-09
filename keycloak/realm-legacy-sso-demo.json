@@ -1,0 +1,100 @@
+{
+  "realm": "legacy-sso",
+  "enabled": true,
+  "sslRequired": "none",
+  "displayName": "Existing SSO (demo of the old partner SSO)",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\":[{\"name\":\"username\"},{\"name\":\"email\"},{\"name\":\"firstName\",\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"lastName\",\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}}],\"unmanagedAttributePolicy\":\"ENABLED\"}"
+          ]
+        }
+      }
+    ]
+  },
+  "users": [
+    {
+      "username": "partner1",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "partner1@partner.example",
+      "firstName": "협력",
+      "lastName": "업체",
+      "attributes": {
+        "userType": [
+          "PARTNER"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "partner1234",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "hong-old",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "hong@corp.example",
+      "firstName": "길동",
+      "lastName": "홍",
+      "attributes": {
+        "userType": [
+          "EMP"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "hong1234",
+          "temporary": false
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "spring-app-partner",
+      "name": "Spring app (partners through the existing SSO)",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "dev-partner-secret-change-me-1234",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:8090/login/oauth2/code/partner-sso"
+      ],
+      "webOrigins": [],
+      "baseUrl": "http://localhost:8090",
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8090/"
+      },
+      "protocolMappers": [
+        {
+          "name": "userType",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "userType",
+            "claim.name": "userType",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

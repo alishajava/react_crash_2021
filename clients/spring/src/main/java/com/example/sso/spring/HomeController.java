@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -12,10 +13,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class HomeController {
 
     @GetMapping("/")
-    public String home(@AuthenticationPrincipal OidcUser user, CsrfToken csrf) {
+    public String home(@AuthenticationPrincipal OAuth2User user, CsrfToken csrf,
+                       @org.springframework.web.bind.annotation.RequestParam(name = "sso", required = false) String sso) {
+        String notice = "denied".equals(sso) ? "<p>Login refused (not allowed for this login type).</p>" : "";
         return user == null
-            ? "<a href=\"/oauth2/authorization/keycloak\">Employee SSO login</a> | <a href=\"/partner/login\">Partner login</a>"
-            : "Hello " + esc(user.getFullName() != null ? user.getFullName() : user.getName())
+            ? notice + "<a href=\"/oauth2/authorization/keycloak\">Employee SSO login</a> | <a href=\"/partner/home\">Partner login</a>"
+            : "Hello " + esc(user instanceof OidcUser && ((OidcUser) user).getFullName() != null ? ((OidcUser) user).getFullName() : user.getName())
               + " <form method=post action=/logout style=display:inline>"
               + "<input type=hidden name=" + csrf.getParameterName() + " value=" + csrf.getToken() + ">"
               + "<button>Logout (all systems)</button></form>";
@@ -46,7 +49,12 @@ public class HomeController {
     }
 
     @GetMapping("/partner/home")
-    public String partnerHome() { return "partner area"; }
+    public String partnerHome(@AuthenticationPrincipal Object who) {
+        String name = who instanceof OAuth2User ? ((OAuth2User) who).getName()
+            : who instanceof org.springframework.security.core.userdetails.UserDetails
+                ? ((org.springframework.security.core.userdetails.UserDetails) who).getUsername() : "?";
+        return "partner area: " + esc(name);
+    }
 
     private static String esc(String s) {
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
