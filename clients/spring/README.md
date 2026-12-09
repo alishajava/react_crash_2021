@@ -10,7 +10,7 @@ Spring Security 기반 업무 시스템이 **SSO 서버를 거치지 않고 Keyc
 - 로그인 허용 그룹: `app.sso.login-allowed-groups` (기본 `Employees`)
 - 시스템별 세션: 유휴 `server.servlet.session.timeout`, 절대 `app.sso.absolute-timeout-minutes`
 - 통합 로그아웃: `POST /logout` → 이 앱 세션 + Keycloak 세션 종료 (RP-initiated logout)
-- 협력사: `/partner/**` 는 별도 필터 체인의 개별 아이디/비번 (예제는 메모리 계정 `partner` / `partner1234` — 운영에서는 협력사 계정 DB로 교체)
+- 협력사: `/partner/**` — 두 가지 중 선택 (아래 "협력사 로그인 방식")
 - 사번(`employeeNumber`)은 `/me` 에서 확인 → 인사 DB(`hr_employee`) 조회 키로 사용 ([인사 동기화](../../docs/hr-sync.md))
 
 ## 실행해 보기
@@ -24,7 +24,37 @@ SSO_ACR_VALUES=mfa SSO_REQUIRE_ACR=mfa mvn spring-boot:run   # http://localhost:
 hong / hong1234 (OTP 필요, `docs/keycloak.md`의 데모 시크릿) 로 로그인 → `/me`, `/admin/home` 확인.
 kim 은 Admins가 아니라 `/admin/home` 이 403, OTP가 미등록이면 Keycloak이 등록 화면을 먼저 보여 줍니다.
 
-테스트: `mvn test` (OTP 판정 로직, 보안 설정 전체 기동·리다이렉트·협력사 로그인)
+테스트: `mvn test` 16개 (OTP 판정, 보안 설정 기동·리다이렉트, 협력사 폼 로그인, 기존 SSO 모드의 분기·차단 규칙)
+
+## 협력사 로그인 방식
+
+임직원은 항상 **새 Keycloak**(NAC → OTP)입니다. 협력사(사업자)는 Keycloak 을 쓰지 않고 아래 중 하나입니다.
+
+| | `form` (기본) | `sso` (프로필 `partner-sso`) |
+|---|---|---|
+| 협력사 로그인 | 이 앱의 아이디/비밀번호 (`/partner/login`) | **기존 SSO (OIDC)** |
+| 설정 | `application.yml` 그대로 | `--spring.profiles.active=partner-sso` + `application-partner-sso.yml` |
+| 예제 계정 | `partner` / `partner1234` (메모리 — 운영은 협력사 계정 DB로) | 기존 SSO 계정 |
+
+공통 규칙 (실제 Keycloak 으로 확인):
+- 협력사 세션은 임직원 영역(`/me`, `/admin/**`)에서 **403**, 임직원 세션은 협력사 영역(`/partner/**`)에서 **403**
+- 로그인 전 접근: `/partner/**` → 협력사 로그인(기존 SSO 또는 폼), 나머지 → 새 Keycloak
+- 로그아웃은 로그인한 쪽(새 Keycloak 또는 기존 SSO)으로 갑니다
+- 새 Keycloak 에만 `acr_values` 를 보내고, 기존 SSO 에는 보내지 않습니다
+
+**`sso` 모드의 필수 규칙 — 임직원 우회 차단**
+기존 SSO 에 임직원 계정이 남아 있으면, 임직원이 그쪽으로 로그인해 **NAC·OTP 를 건너뛸 수 있습니다.** 그래서 `sso` 모드는 아래 중 하나 이상이 없으면 **앱이 시작되지 않습니다.**
+- `app.partner.allow-rule` (권장): 협력사만 통과, 예 `userType:PARTNER|VENDOR`
+- `app.partner.deny-rule`: 임직원 거부, 예 `userType:EMP`
+- `app.partner.deny-email-domains`: 임직원 메일 도메인 거부, 예 `corp.example`
+
+어떤 클레임으로 임직원/협력사를 구분할 수 있는지는 **기존 SSO 담당에게 확인**해야 합니다. 거부되면 `/?sso=denied` 로 돌아옵니다.
+
+로컬 시연: `keycloak/realm-legacy-sso-demo.json` (기존 SSO 흉내, realm `legacy-sso`) 을 같이 import 하고
+`SPRING_PROFILES_ACTIVE=partner-sso SSO_ACR_VALUES=mfa SSO_REQUIRE_ACR=mfa mvn spring-boot:run`
+- `partner1` / `partner1234` → 협력사 영역 OK, 임직원 영역 403
+- `hong-old` / `hong1234` (기존 SSO 에 남은 임직원 계정) → 거부
+- 임직원 `hong` 은 `/me` 로 새 Keycloak 에서 로그인
 
 ## 운영 적용 시 바꿀 것 (application.yml)
 | 항목 | 설명 |

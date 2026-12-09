@@ -1,5 +1,6 @@
 package com.example.sso.spring;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -13,14 +14,20 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.security.web.util.matcher.AnyRequestMatcher;
 
 @Configuration
 public class SecurityConfig {
 
-    /** Partners (not employees) log in with their own id/password here. Employees use /oauth2/... only. */
+    /**
+     * app.partner.login-mode=form (default): partners log in with this app's own id/password.
+     * Employees use /oauth2/... (new Keycloak) only.
+     */
     @Bean
     @Order(1)
+    @ConditionalOnProperty(name = "app.partner.login-mode", havingValue = "form", matchIfMissing = true)
     SecurityFilterChain partnerChain(HttpSecurity http) throws Exception {
         http.antMatcher("/partner/**")
             .authorizeRequests(a -> a.antMatchers("/partner/login").permitAll().anyRequest().hasRole("PARTNER"))
@@ -33,22 +40,43 @@ public class SecurityConfig {
     @Bean
     @Order(2)
     SecurityFilterChain employeeChain(HttpSecurity http, ClientRegistrationRepository repo,
-                                      SsoProperties props) throws Exception {
+                                      SsoProperties props, PartnerProperties partner) throws Exception {
+        partner.validate();
+        // logs out of the provider the user came from (new Keycloak, or the existing SSO for partners)
         OidcClientInitiatedLogoutSuccessHandler logout = new OidcClientInitiatedLogoutSuccessHandler(repo);
-        logout.setPostLogoutRedirectUri(props.getPostLogoutUri());   // must be registered in Keycloak
+        logout.setPostLogoutRedirectUri(props.getPostLogoutUri());   // must be registered in each provider
+
+        // Not logged in: /partner/** goes to the existing SSO (sso mode), everything else to the new Keycloak.
+        // (With two providers Spring would otherwise show its own provider-choice page.)
+        http.exceptionHandling(e -> {
+            if (partner.isSso()) {
+                e.defaultAuthenticationEntryPointFor(
+                    new LoginUrlAuthenticationEntryPoint("/oauth2/authorization/" + partner.getRegistrationId()),
+                    new AntPathRequestMatcher("/partner/**"));
+            }
+            e.defaultAuthenticationEntryPointFor(
+                new LoginUrlAuthenticationEntryPoint("/oauth2/authorization/" + props.getRegistrationId()),
+                AnyRequestMatcher.INSTANCE);
+        });
 
         http
             .authorizeRequests(a -> a
                 .antMatchers("/", "/error", "/healthz").permitAll()
+                // sso mode: only partners who came through the existing SSO (an employee group that happens to be
+                // called PARTNER in Keycloak still has no PARTNER_SSO_LOGIN)
+                .antMatchers("/partner/**").hasAuthority(SsoOidcUserService.PARTNER_SSO_LOGIN)
                 // group based access, same idea as ACCESS_RULES in the Node server
                 .antMatchers("/admin/**").access("hasAuthority('" + SsoOidcUserService.SSO_LOGIN + "') and hasRole('Admins')")
                 // Only a real SSO (OIDC) login counts. A partner who logged in with an own password
                 // is "authenticated" too, but has no SSO_LOGIN authority -> 403, never let in.
                 .anyRequest().hasAuthority(SsoOidcUserService.SSO_LOGIN))
             .oauth2Login(o -> o
+                // our own entry points (above) pick the provider; "/" also turns off Spring's generated
+                // provider-choice / error page, which crashed on "/?sso=denied"
+                .loginPage("/")
                 .authorizationEndpoint(e -> e.authorizationRequestResolver(
-                        new AcrAuthorizationRequestResolver(repo, props.getAcrValues())))
-                .userInfoEndpoint(u -> u.oidcUserService(new SsoOidcUserService(props)))
+                        new AcrAuthorizationRequestResolver(repo, props.getAcrValues(), props.getRegistrationId())))
+                .userInfoEndpoint(u -> u.oidcUserService(new SsoOidcUserService(props, partner)))
                 .failureUrl("/?sso=denied"))
             // POST /logout (CSRF protected) ends this app AND the Keycloak session (integrated logout)
             .logout(l -> l.logoutSuccessHandler(logout))
@@ -58,6 +86,7 @@ public class SecurityConfig {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "app.partner.login-mode", havingValue = "form", matchIfMissing = true)
     UserDetailsService partnerUsers(PasswordEncoder encoder) {
         // DEMO ONLY: replace with your partner account DB (hashed passwords)
         return new InMemoryUserDetailsManager(

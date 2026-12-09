@@ -20,17 +20,24 @@ import org.springframework.security.oauth2.core.endpoint.PkceParameterNames;
  *    clients (withPkce) appears only in Spring Security 5.7. This manual version works on 5.2+ (Boot 2.2+),
  *    the Boot 2.5.x used here included: the code_verifier is kept in the request attributes and Spring sends
  *    it with the token request.
- *  - acr_values (asks Keycloak for the OTP step-up flow), only when configured.
+ *  - acr_values (asks Keycloak for the OTP step-up flow), only when configured and only for the new Keycloak
+ *    (never for the existing partner SSO).
  * Spring itself adds state and nonce.
  */
 public class AcrAuthorizationRequestResolver implements OAuth2AuthorizationRequestResolver {
     private static final SecureRandom RANDOM = new SecureRandom();
     private final DefaultOAuth2AuthorizationRequestResolver delegate;
     private final String acrValues;
+    private final String acrRegistrationId;
 
     public AcrAuthorizationRequestResolver(ClientRegistrationRepository repo, String acrValues) {
+        this(repo, acrValues, "keycloak");
+    }
+
+    public AcrAuthorizationRequestResolver(ClientRegistrationRepository repo, String acrValues, String acrRegistrationId) {
         this.delegate = new DefaultOAuth2AuthorizationRequestResolver(repo, "/oauth2/authorization");
         this.acrValues = acrValues == null ? "" : acrValues.trim();
+        this.acrRegistrationId = acrRegistrationId;
     }
 
     @Override
@@ -55,7 +62,8 @@ public class AcrAuthorizationRequestResolver implements OAuth2AuthorizationReque
             params.put(PkceParameterNames.CODE_CHALLENGE, s256(verifier));
             params.put(PkceParameterNames.CODE_CHALLENGE_METHOD, "S256");
         }
-        if (!acrValues.isEmpty()) params.put("acr_values", acrValues);
+        Object reg = req.getAttributes().get(org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames.REGISTRATION_ID);
+        if (!acrValues.isEmpty() && acrRegistrationId.equals(reg)) params.put("acr_values", acrValues);
         return OAuth2AuthorizationRequest.from(req).attributes(attrs).additionalParameters(params).build();
     }
 
