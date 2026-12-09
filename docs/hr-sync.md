@@ -66,6 +66,10 @@ schtasks /Create /SC HOURLY /TN "HrSync" /TR "cmd /c cd /d C:\sso\app\server && 
 
 연습: `npm run dev-nac` 로 가짜 인사 API 를 띄우고 `HR_SYNC_URL=http://127.0.0.1:9060/api/users`, `HR_SYNC_ROOT=items`, `HR_SYNC_API_TOKEN=dev-token`, `HR_SYNC_FIELD_MAP={"manager":"manager"}` 로 실행해 보세요.
 
+## Java/Spring 배치 버전 (`hr-sync-spring/`)
+
+같은 규칙의 동기화를 **Java/Spring Boot 배치**로도 만들었습니다. REST 방식과 DB View 방식을 설정 하나(`hr-sync.source: rest | view`)로 고르고, JDBC 를 쓰므로 Oracle · MSSQL · MySQL · PostgreSQL 등 **드라이버만 추가하면 어느 DB 든** 동작합니다. 업무 시스템이 Java 라면 이 버전을 권장합니다. 사용법: [hr-sync-spring/README.md](../hr-sync-spring/README.md)
+
 ## 인사정보를 DB View 로 받는 경우
 
 NAC/인사 쪽이 REST 대신 **DB View** 를 열어 주는 경우도 같은 스케줄러로 처리합니다. 읽는 곳만 바뀌고, 필드 매핑·재직 상태·퇴사자 `active=0`·안전장치(빈 결과나 50% 미만이면 아무것도 바꾸지 않음)·트랜잭션 규칙은 REST 와 똑같습니다.
