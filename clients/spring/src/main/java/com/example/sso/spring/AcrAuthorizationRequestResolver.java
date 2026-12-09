@@ -1,24 +1,35 @@
 package com.example.sso.spring;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
 import javax.servlet.http.HttpServletRequest;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
-import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestCustomizers;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
+import org.springframework.security.oauth2.core.endpoint.PkceParameterNames;
 
-import java.util.HashMap;
-import java.util.Map;
-
-/** Adds acr_values (asks Keycloak for the OTP step-up flow). Also turns PKCE on. Spring already adds state and nonce. */
+/**
+ * Adds to every login request:
+ *  - PKCE (S256). Spring only does this for public clients by default, and the helper for confidential
+ *    clients (withPkce) appears only in Spring Security 5.7. This manual version works on 5.2+ (Boot 2.2+),
+ *    the Boot 2.5.x used here included: the code_verifier is kept in the request attributes and Spring sends
+ *    it with the token request.
+ *  - acr_values (asks Keycloak for the OTP step-up flow), only when configured.
+ * Spring itself adds state and nonce.
+ */
 public class AcrAuthorizationRequestResolver implements OAuth2AuthorizationRequestResolver {
+    private static final SecureRandom RANDOM = new SecureRandom();
     private final DefaultOAuth2AuthorizationRequestResolver delegate;
     private final String acrValues;
 
     public AcrAuthorizationRequestResolver(ClientRegistrationRepository repo, String acrValues) {
         this.delegate = new DefaultOAuth2AuthorizationRequestResolver(repo, "/oauth2/authorization");
-        // Spring adds PKCE only for public clients by default; we use PKCE (S256) for this confidential client too
-        this.delegate.setAuthorizationRequestCustomizer(OAuth2AuthorizationRequestCustomizers.withPkce());
         this.acrValues = acrValues == null ? "" : acrValues.trim();
     }
 
@@ -33,9 +44,27 @@ public class AcrAuthorizationRequestResolver implements OAuth2AuthorizationReque
     }
 
     private OAuth2AuthorizationRequest customize(OAuth2AuthorizationRequest req) {
-        if (req == null || acrValues.isEmpty()) return req;
-        Map<String, Object> extra = new HashMap<>(req.getAdditionalParameters());
-        extra.put("acr_values", acrValues);
-        return OAuth2AuthorizationRequest.from(req).additionalParameters(extra).build();
+        if (req == null) return null;
+        Map<String, Object> attrs = new HashMap<>(req.getAttributes());
+        Map<String, Object> params = new HashMap<>(req.getAdditionalParameters());
+        if (!attrs.containsKey(PkceParameterNames.CODE_VERIFIER)) {
+            byte[] bytes = new byte[64];
+            RANDOM.nextBytes(bytes);
+            String verifier = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+            attrs.put(PkceParameterNames.CODE_VERIFIER, verifier);
+            params.put(PkceParameterNames.CODE_CHALLENGE, s256(verifier));
+            params.put(PkceParameterNames.CODE_CHALLENGE_METHOD, "S256");
+        }
+        if (!acrValues.isEmpty()) params.put("acr_values", acrValues);
+        return OAuth2AuthorizationRequest.from(req).attributes(attrs).additionalParameters(params).build();
+    }
+
+    private static String s256(String verifier) {
+        try {
+            byte[] d = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(d);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

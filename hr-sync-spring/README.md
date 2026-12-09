@@ -1,7 +1,7 @@
 # 인사정보 동기화 배치 (Java / Spring Boot)
 
 인사정보를 **REST API** 또는 **DB View** 에서 읽어 업무 시스템이 조회하는 테이블 `hr_employee` 로 동기화하는 배치입니다.
-Spring Boot 2.7 / **Java 8** 이상, JDBC 라서 Oracle · MSSQL · MySQL/MariaDB · PostgreSQL 어느 DB 든 **드라이버만 추가**하면 됩니다.
+Spring Boot 2.5.3 / **Java 8 (8u202)** 이상 (현장 버전에 맞춤, 2.7 에서도 동작), JDBC 라서 Oracle · MSSQL · MySQL/MariaDB · PostgreSQL 어느 DB 든 **드라이버만 추가**하면 됩니다.
 (같은 기능의 Node 버전은 `server/hr-sync/`, 설명은 [docs/hr-sync.md](../docs/hr-sync.md))
 
 ## 규칙 (두 방식 공통)
@@ -91,5 +91,5 @@ java -jar target/hr-sync-spring-1.0.0.jar --hr-sync.active-values=W \
 테스트: `mvn test` — H2(Oracle 모드) + 실제 로컬 HTTP 서버로 REST/View 각각의 추가·변경·퇴사 처리, 빈 응답·권한 오류·500·형식 오류 시 무변경, 위험한 View 이름 거부, 중간 오류 롤백을 확인합니다.
 
 ## 확인된 것 / 아닌 것
-- 확인: `mvn test` 5개 통과, jar 로 REST(가짜 인사 API)·View(H2) 실제 실행, 잘못된 토큰 시 종료 코드 1
+- 확인: Spring Boot 2.5.3 에서 `mvn test` 5개 통과, jar 로 REST(가짜 인사 API)·View(H2) 실제 실행, 잘못된 토큰 시 종료 코드 1
 - 미확인: 실제 Oracle/MSSQL 등 운영 DB 와 실제 인사 API/View (드라이버·방화벽·계정은 현장에서 확인)
