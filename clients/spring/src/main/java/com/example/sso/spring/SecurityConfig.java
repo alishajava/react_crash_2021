@@ -10,7 +10,10 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.client.oidc.web.logout.OidcClientInitiatedLogoutSuccessHandler;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
@@ -75,11 +78,26 @@ public class SecurityConfig {
                 // provider-choice / error page, which crashed on "/?sso=denied"
                 .loginPage("/")
                 .authorizationEndpoint(e -> e.authorizationRequestResolver(
-                        new AcrAuthorizationRequestResolver(repo, props.getAcrValues(), props.getRegistrationId())))
-                .userInfoEndpoint(u -> u.oidcUserService(new SsoOidcUserService(props, partner)))
+                        new AcrAuthorizationRequestResolver(repo, props.getAcrValues(), props.getRegistrationId(),
+                            partner.isPkce() ? java.util.Collections.<String>emptySet()
+                                             : java.util.Collections.singleton(partner.getRegistrationId()))))
+                .userInfoEndpoint(u -> u
+                    .oidcUserService(new SsoOidcUserService(props, partner))      // OIDC: new Keycloak (+ OIDC partner SSO)
+                    .userService(new PartnerOAuth2UserService(partner)))           // plain OAuth2: existing partner SSO only
                 .failureUrl("/?sso=denied"))
             // POST /logout (CSRF protected) ends this app AND the Keycloak session (integrated logout)
-            .logout(l -> l.logoutSuccessHandler(logout))
+            .logout(l -> l.logoutSuccessHandler((req, res, auth) -> {
+                // plain OAuth2 partner SSO has no standard logout: use its own logout URL when configured
+                if (auth instanceof OAuth2AuthenticationToken
+                        && partner.getRegistrationId().equals(((OAuth2AuthenticationToken) auth).getAuthorizedClientRegistrationId())
+                        && !(auth.getPrincipal() instanceof OidcUser)
+                        && !partner.getLogoutUrl().trim().isEmpty()) {
+                    String base = ServletUriComponentsBuilder.fromContextPath(req).build().toUriString();
+                    res.sendRedirect(partner.getLogoutUrl().trim().replace("{baseUrl}", base));
+                    return;
+                }
+                logout.onLogoutSuccess(req, res, auth);
+            }))
             .addFilterAfter(new SessionLimitFilter(props.getAbsoluteTimeoutMinutes()),
                     AnonymousAuthenticationFilter.class);
         return http.build();

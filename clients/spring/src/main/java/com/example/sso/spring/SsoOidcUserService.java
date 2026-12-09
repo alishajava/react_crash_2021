@@ -52,26 +52,9 @@ public class SsoOidcUserService extends OidcUserService {
 
     /** Partner through the EXISTING SSO: only ROLE_PARTNER, employees refused. */
     OidcUser partnerUser(OidcUser user, OidcIdToken token) {
-        java.util.Map<String, Object> claims = new java.util.HashMap<>(user.getClaims());
-        if (!partner.getAllowRule().trim().isEmpty() && !matches(claims, partner.getAllowRule())) {
-            throw denied("partner_not_allowed");
-        }
-        if (!partner.getDenyRule().trim().isEmpty() && matches(claims, partner.getDenyRule())) {
-            throw denied("employee_must_use_new_sso");
-        }
-        Object email = claims.get("email");
-        if (email != null) {
-            String e = String.valueOf(email).toLowerCase();
-            for (String d : partner.getDenyEmailDomains()) {
-                if (e.endsWith("@" + d.trim().toLowerCase())) throw denied("employee_must_use_new_sso");
-            }
-        }
-        // start from an empty list on purpose: no ROLE_USER / OIDC_USER defaults, no SSO_LOGIN
-        Collection<GrantedAuthority> authorities = new ArrayList<>();
-        authorities.add(new SimpleGrantedAuthority(PARTNER_SSO_LOGIN));
-        authorities.add(new SimpleGrantedAuthority("ROLE_PARTNER"));
-        String nameAttr = claims.containsKey("preferred_username") ? "preferred_username" : "sub";
-        return new DefaultOidcUser(authorities, token, user.getUserInfo(), nameAttr);
+        PartnerRules.check(new java.util.HashMap<>(user.getClaims()), partner);
+        String nameAttr = user.getClaims().containsKey("preferred_username") ? "preferred_username" : "sub";
+        return new DefaultOidcUser(PartnerRules.authorities(), token, user.getUserInfo(), nameAttr);
     }
 
     /** Employee through the new Keycloak (NAC + OTP). */

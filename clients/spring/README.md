@@ -24,17 +24,37 @@ SSO_ACR_VALUES=mfa SSO_REQUIRE_ACR=mfa mvn spring-boot:run   # http://localhost:
 hong / hong1234 (OTP 필요, `docs/keycloak.md`의 데모 시크릿) 로 로그인 → `/me`, `/admin/home` 확인.
 kim 은 Admins가 아니라 `/admin/home` 이 403, OTP가 미등록이면 Keycloak이 등록 화면을 먼저 보여 줍니다.
 
-테스트: `mvn test` 16개 (OTP 판정, 보안 설정 기동·리다이렉트, 협력사 폼 로그인, 기존 SSO 모드의 분기·차단 규칙)
+테스트: `mvn test` 20개 (OTP 판정, 보안 설정 기동·리다이렉트, 협력사 폼 로그인, 기존 SSO 모드의 분기·차단 규칙, OAuth2 + JWT/사용자 정보 주소 검증)
 
 ## 협력사 로그인 방식
 
 임직원은 항상 **새 Keycloak**(NAC → OTP)입니다. 협력사(사업자)는 Keycloak 을 쓰지 않고 아래 중 하나입니다.
 
-| | `form` (기본) | `sso` (프로필 `partner-sso`) |
-|---|---|---|
-| 협력사 로그인 | 이 앱의 아이디/비밀번호 (`/partner/login`) | **기존 SSO (OIDC)** |
-| 설정 | `application.yml` 그대로 | `--spring.profiles.active=partner-sso` + `application-partner-sso.yml` |
-| 예제 계정 | `partner` / `partner1234` (메모리 — 운영은 협력사 계정 DB로) | 기존 SSO 계정 |
+| | `form` (기본) | 기존 SSO가 **OAuth2 + JWT** (OIDC 아님) | 기존 SSO가 **OIDC** |
+|---|---|---|---|
+| 협력사 로그인 | 이 앱의 아이디/비밀번호 (`/partner/login`) | 기존 SSO | 기존 SSO |
+| 프로필 | 없음 (`application.yml`) | `partner-oauth2` (`application-partner-oauth2.yml`) | `partner-sso` (`application-partner-sso.yml`) |
+| 사용자 판단 | 앱의 계정 DB | JWT 액세스 토큰(서명 검증) 또는 사용자 정보 주소 | ID 토큰 |
+| 예제 계정 | `partner` / `partner1234` (메모리 — 운영은 협력사 계정 DB로) | 기존 SSO 계정 | 기존 SSO 계정 |
+
+**OIDC 인지 아닌지 구분:** 기존 SSO 주소 + `/.well-known/openid-configuration` 이 열리고 토큰 응답에 `id_token` 이 오면 OIDC, 아니면 OAuth2 입니다.
+
+### 기존 SSO 가 OAuth2 + JWT 인 경우 (`partner-oauth2`)
+기존 SSO 담당에게 받을 것:
+| 항목 | 설정 |
+|---|---|
+| 로그인(인가) 주소, 토큰 주소 | `PARTNER_SSO_AUTHORIZE_URL`, `PARTNER_SSO_TOKEN_URL` |
+| client-id / secret, 시크릿 전달 방식(basic/post) | `PARTNER_SSO_CLIENT_ID`, `PARTNER_SSO_CLIENT_SECRET`, `PARTNER_SSO_CLIENT_AUTH` |
+| scope | `PARTNER_SSO_SCOPE` (`openid` 를 넣지 마세요) |
+| 사용자 판단 방법: **JWT 서명 키(JWKS 주소)** 와 발급자(iss), 또는 **사용자 정보 주소** | `PARTNER_USER_SOURCE=jwt` + `PARTNER_JWK_SET_URI`, `PARTNER_JWT_ISSUER` / `PARTNER_USER_SOURCE=userinfo` + `PARTNER_SSO_USERINFO_URL` |
+| 사용자 ID 로 쓸 값 | `PARTNER_SSO_USER_NAME_ATTR` (기본 `sub`) |
+| **임직원/협력사 구분 값** (필수) | `PARTNER_ALLOW_RULE` 등 (아래) |
+| 로그아웃 주소 (OAuth2 는 표준 로그아웃이 없음) | `PARTNER_LOGOUT_URL` (`{baseUrl}` 은 이 앱 주소로 바뀜). 비우면 앱 세션만 종료 |
+| PKCE 지원 여부 | 지원하지 않아 오류가 나면 `PARTNER_PKCE=false` |
+
+- JWT 는 **서명·만료·발급자를 검증**한 뒤에만 믿습니다(위조, 다른 발급자, 만료 토큰 거부 — 테스트로 확인).
+- 서명 키(JWKS 주소)를 줄 수 없고 공개키 파일만 있거나, JWT 를 쿠키/헤더로 직접 넘기는 자체 방식이면 이 설정으로는 안 되니 연동 가이드를 받아 알려 주세요.
+- 협력사로 OAuth2 로그인한 세션은 협력사 영역 외에는 403 입니다. 임직원 영역은 OIDC(새 Keycloak) 로그인만 받습니다.
 
 공통 규칙 (실제 Keycloak 으로 확인):
 - 협력사 세션은 임직원 영역(`/me`, `/admin/**`)에서 **403**, 임직원 세션은 협력사 영역(`/partner/**`)에서 **403**
@@ -42,7 +62,7 @@ kim 은 Admins가 아니라 `/admin/home` 이 403, OTP가 미등록이면 Keyclo
 - 로그아웃은 로그인한 쪽(새 Keycloak 또는 기존 SSO)으로 갑니다
 - 새 Keycloak 에만 `acr_values` 를 보내고, 기존 SSO 에는 보내지 않습니다
 
-**`sso` 모드의 필수 규칙 — 임직원 우회 차단**
+**기존 SSO 연동(`partner-sso`, `partner-oauth2`)의 필수 규칙 — 임직원 우회 차단**
 기존 SSO 에 임직원 계정이 남아 있으면, 임직원이 그쪽으로 로그인해 **NAC·OTP 를 건너뛸 수 있습니다.** 그래서 `sso` 모드는 아래 중 하나 이상이 없으면 **앱이 시작되지 않습니다.**
 - `app.partner.allow-rule` (권장): 협력사만 통과, 예 `userType:PARTNER|VENDOR`
 - `app.partner.deny-rule`: 임직원 거부, 예 `userType:EMP`
@@ -51,7 +71,8 @@ kim 은 Admins가 아니라 `/admin/home` 이 403, OTP가 미등록이면 Keyclo
 어떤 클레임으로 임직원/협력사를 구분할 수 있는지는 **기존 SSO 담당에게 확인**해야 합니다. 거부되면 `/?sso=denied` 로 돌아옵니다.
 
 로컬 시연: `keycloak/realm-legacy-sso-demo.json` (기존 SSO 흉내, realm `legacy-sso`) 을 같이 import 하고
-`SPRING_PROFILES_ACTIVE=partner-sso SSO_ACR_VALUES=mfa SSO_REQUIRE_ACR=mfa mvn spring-boot:run`
+`SPRING_PROFILES_ACTIVE=partner-oauth2 SSO_ACR_VALUES=mfa SSO_REQUIRE_ACR=mfa mvn spring-boot:run` (OAuth2 + JWT 로 시연)
+또는 `SPRING_PROFILES_ACTIVE=partner-sso ...` (OIDC 로 시연)
 - `partner1` / `partner1234` → 협력사 영역 OK, 임직원 영역 403
 - `hong-old` / `hong1234` (기존 SSO 에 남은 임직원 계정) → 거부
 - 임직원 `hong` 은 `/me` 로 새 Keycloak 에서 로그인

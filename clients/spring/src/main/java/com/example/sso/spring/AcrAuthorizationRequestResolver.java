@@ -29,15 +29,18 @@ public class AcrAuthorizationRequestResolver implements OAuth2AuthorizationReque
     private final DefaultOAuth2AuthorizationRequestResolver delegate;
     private final String acrValues;
     private final String acrRegistrationId;
+    private final java.util.Set<String> noPkceRegistrationIds;
 
     public AcrAuthorizationRequestResolver(ClientRegistrationRepository repo, String acrValues) {
-        this(repo, acrValues, "keycloak");
+        this(repo, acrValues, "keycloak", java.util.Collections.<String>emptySet());
     }
 
-    public AcrAuthorizationRequestResolver(ClientRegistrationRepository repo, String acrValues, String acrRegistrationId) {
+    public AcrAuthorizationRequestResolver(ClientRegistrationRepository repo, String acrValues, String acrRegistrationId,
+                                           java.util.Set<String> noPkceRegistrationIds) {
         this.delegate = new DefaultOAuth2AuthorizationRequestResolver(repo, "/oauth2/authorization");
         this.acrValues = acrValues == null ? "" : acrValues.trim();
         this.acrRegistrationId = acrRegistrationId;
+        this.noPkceRegistrationIds = noPkceRegistrationIds;
     }
 
     @Override
@@ -54,7 +57,8 @@ public class AcrAuthorizationRequestResolver implements OAuth2AuthorizationReque
         if (req == null) return null;
         Map<String, Object> attrs = new HashMap<>(req.getAttributes());
         Map<String, Object> params = new HashMap<>(req.getAdditionalParameters());
-        if (!attrs.containsKey(PkceParameterNames.CODE_VERIFIER)) {
+        Object reg = req.getAttributes().get(org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames.REGISTRATION_ID);
+        if (!attrs.containsKey(PkceParameterNames.CODE_VERIFIER) && !noPkceRegistrationIds.contains(reg)) {
             byte[] bytes = new byte[64];
             RANDOM.nextBytes(bytes);
             String verifier = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
@@ -62,7 +66,6 @@ public class AcrAuthorizationRequestResolver implements OAuth2AuthorizationReque
             params.put(PkceParameterNames.CODE_CHALLENGE, s256(verifier));
             params.put(PkceParameterNames.CODE_CHALLENGE_METHOD, "S256");
         }
-        Object reg = req.getAttributes().get(org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames.REGISTRATION_ID);
         if (!acrValues.isEmpty() && acrRegistrationId.equals(reg)) params.put("acr_values", acrValues);
         return OAuth2AuthorizationRequest.from(req).attributes(attrs).additionalParameters(params).build();
     }
