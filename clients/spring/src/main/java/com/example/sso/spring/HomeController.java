@@ -11,13 +11,18 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class HomeController {
+    private final SsoProperties props;
+
+    public HomeController(SsoProperties props) {
+        this.props = props;
+    }
 
     @GetMapping("/")
     public String home(@AuthenticationPrincipal OAuth2User user, CsrfToken csrf,
                        @org.springframework.web.bind.annotation.RequestParam(name = "sso", required = false) String sso) {
         String notice = "denied".equals(sso) ? "<p>Login refused (not allowed for this login type).</p>" : "";
         return user == null
-            ? notice + "<a href=\"/oauth2/authorization/keycloak\">Employee SSO login</a> | <a href=\"/partner/home\">Partner login</a>"
+            ? notice + "<a href=\"/oauth2/authorization/" + esc(props.getRegistrationId()) + "\">Employee SSO login</a> | <a href=\"/partner/home\">Partner login</a>"
             : "Hello " + esc(user instanceof OidcUser && ((OidcUser) user).getFullName() != null ? ((OidcUser) user).getFullName() : user.getName())
               + " <form method=post action=/logout style=display:inline>"
               + "<input type=hidden name=" + csrf.getParameterName() + " value=" + csrf.getToken() + ">"

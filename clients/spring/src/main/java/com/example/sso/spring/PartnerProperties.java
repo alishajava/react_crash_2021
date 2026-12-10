@@ -34,6 +34,8 @@ public class PartnerProperties {
     private String userNameAttribute = "sub";
     /** plain OAuth2 has no standard logout; set the SSO's logout URL here ({baseUrl} is replaced). Empty = app logout only */
     private String logoutUrl = "";
+    /** jwt: signature algorithms the SSO uses (Spring accepts only RS256 unless told otherwise) */
+    private List<String> jwtAlgorithms = new ArrayList<>(java.util.Collections.singletonList("RS256"));
     /** send PKCE to the existing SSO (turn off only if it rejects unknown parameters) */
     private boolean pkce = true;
 
@@ -51,6 +53,17 @@ public class PartnerProperties {
         }
         if (isSso() && isJwtUserSource() && blank(jwkSetUri)) {
             throw new IllegalStateException("app.partner.user-source=jwt needs app.partner.jwk-set-uri (the SSO's public keys) to check the token signature");
+        }
+        // a typo in a rule must stop startup, not turn every partner login into an error page
+        for (String rule : new String[] {allowRule, denyRule}) {
+            if (!blank(rule)) SsoOidcUserService.matches(java.util.Collections.<String, Object>emptyMap(), rule);
+        }
+        if (isSso() && isJwtUserSource()) {
+            for (String a : jwtAlgorithms) {
+                if (org.springframework.security.oauth2.jose.jws.SignatureAlgorithm.from(a.trim()) == null) {
+                    throw new IllegalStateException("app.partner.jwt-algorithms: unknown algorithm " + a + " (e.g. RS256, PS256, ES256)");
+                }
+            }
         }
         if (isSso() && blank(allowRule) && blank(denyRule) && denyEmailDomains.isEmpty()) {
             throw new IllegalStateException("app.partner.login-mode=sso needs app.partner.allow-rule (recommended), deny-rule"
@@ -73,6 +86,12 @@ public class PartnerProperties {
     public void setUserNameAttribute(String v) { userNameAttribute = v; }
     public String getLogoutUrl() { return logoutUrl; }
     public void setLogoutUrl(String v) { logoutUrl = v; }
+    public List<String> getJwtAlgorithms() { return jwtAlgorithms; }
+    public void setJwtAlgorithms(List<String> v) {
+        List<String> clean = new ArrayList<>();
+        if (v != null) for (String a : v) if (a != null && !a.trim().isEmpty()) clean.add(a.trim());
+        jwtAlgorithms = clean.isEmpty() ? new ArrayList<>(java.util.Collections.singletonList("RS256")) : clean;
+    }
     public boolean isPkce() { return pkce; }
     public void setPkce(boolean v) { pkce = v; }
     public String getLoginMode() { return loginMode; }

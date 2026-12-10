@@ -11,6 +11,7 @@ import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.client.oidc.web.logout.OidcClientInitiatedLogoutSuccessHandler;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
+import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -45,6 +46,7 @@ public class SecurityConfig {
     SecurityFilterChain employeeChain(HttpSecurity http, ClientRegistrationRepository repo,
                                       SsoProperties props, PartnerProperties partner) throws Exception {
         partner.validate();
+        checkRegistrations(repo, props, partner);
         // logs out of the provider the user came from (new Keycloak, or the existing SSO for partners)
         OidcClientInitiatedLogoutSuccessHandler logout = new OidcClientInitiatedLogoutSuccessHandler(repo);
         logout.setPostLogoutRedirectUri(props.getPostLogoutUri());   // must be registered in each provider
@@ -93,14 +95,37 @@ public class SecurityConfig {
                         && !(auth.getPrincipal() instanceof OidcUser)
                         && !partner.getLogoutUrl().trim().isEmpty()) {
                     String base = ServletUriComponentsBuilder.fromContextPath(req).build().toUriString();
-                    res.sendRedirect(partner.getLogoutUrl().trim().replace("{baseUrl}", base));
+                    // {baseUrl} usually sits inside a query parameter -> encode it
+                    String enc = java.net.URLEncoder.encode(base, "UTF-8");
+                    res.sendRedirect(partner.getLogoutUrl().trim().replace("{baseUrl}", enc));
                     return;
                 }
                 logout.onLogoutSuccess(req, res, auth);
             }))
-            .addFilterAfter(new SessionLimitFilter(props.getAbsoluteTimeoutMinutes()),
+            .addFilterAfter(new SessionLimitFilter(props.getAbsoluteTimeoutMinutes(), props.getRegistrationId(),
+                    partner.isSso() ? partner.getRegistrationId() : "-"),
                     AnonymousAuthenticationFilter.class);
         return http.build();
+    }
+
+    /** Fail at startup (not at the first login) when a registration the config refers to is missing or incomplete. */
+    static void checkRegistrations(ClientRegistrationRepository repo, SsoProperties props, PartnerProperties partner) {
+        if (repo.findByRegistrationId(props.getRegistrationId()) == null) {
+            throw new IllegalStateException("app.sso.registration-id=" + props.getRegistrationId()
+                + " has no spring.security.oauth2.client.registration." + props.getRegistrationId());
+        }
+        if (!partner.isSso()) return;
+        ClientRegistration p = repo.findByRegistrationId(partner.getRegistrationId());
+        if (p == null) {
+            throw new IllegalStateException("app.partner.registration-id=" + partner.getRegistrationId()
+                + " has no spring.security.oauth2.client.registration." + partner.getRegistrationId());
+        }
+        boolean oidc = p.getScopes().contains("openid");
+        String userInfo = p.getProviderDetails().getUserInfoEndpoint().getUri();
+        if (!oidc && !partner.isJwtUserSource() && (userInfo == null || userInfo.trim().isEmpty())) {
+            throw new IllegalStateException("app.partner.user-source=userinfo needs the partner SSO's user-info-uri"
+                + " (spring.security.oauth2.client.provider." + partner.getRegistrationId() + ".user-info-uri), or use user-source=jwt");
+        }
     }
 
     @Bean

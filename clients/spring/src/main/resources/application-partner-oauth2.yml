@@ -28,6 +28,7 @@ app:
     login-mode: sso
     registration-id: partner-sso
     user-source: ${PARTNER_USER_SOURCE:jwt}               # jwt = read the user from the JWT access token | userinfo
+    jwt-algorithms: ${PARTNER_JWT_ALGORITHMS:RS256}         # signature algorithms the SSO uses, e.g. RS256,ES256
     jwk-set-uri: ${PARTNER_JWK_SET_URI:http://localhost:8180/realms/legacy-sso/protocol/openid-connect/certs}
     jwt-issuer: ${PARTNER_JWT_ISSUER:http://localhost:8180/realms/legacy-sso}
     user-name-attribute: ${PARTNER_SSO_USER_NAME_ATTR:sub}
