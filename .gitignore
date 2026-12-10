@@ -37,3 +37,4 @@ clients/jsp/build/
 clients/spring/target/
 hr-sync-spring/target/
 hr-sync-spring/hrdemo*
+legacy-sso-demo/target/

@@ -86,7 +86,14 @@ public class SecurityConfig {
                 .userInfoEndpoint(u -> u
                     .oidcUserService(new SsoOidcUserService(props, partner))      // OIDC: new Keycloak (+ OIDC partner SSO)
                     .userService(new PartnerOAuth2UserService(partner)))           // plain OAuth2: existing partner SSO only
-                .failureUrl("/?sso=denied"))
+                // log WHY (refused partner, bad token, SSO unreachable...) - the user only sees "Login refused"
+                .failureHandler((req, res, ex) -> {
+                    String why = ex instanceof org.springframework.security.oauth2.core.OAuth2AuthenticationException
+                        ? String.valueOf(((org.springframework.security.oauth2.core.OAuth2AuthenticationException) ex).getError())
+                        : ex.getClass().getSimpleName();
+                    org.slf4j.LoggerFactory.getLogger(SecurityConfig.class).warn("[sso] login failed: {} ({})", why, ex.getMessage());
+                    res.sendRedirect(req.getContextPath() + "/?sso=denied");
+                }))
             // POST /logout (CSRF protected) ends this app AND the Keycloak session (integrated logout)
             .logout(l -> l.logoutSuccessHandler((req, res, auth) -> {
                 // plain OAuth2 partner SSO has no standard logout: use its own logout URL when configured
