@@ -28,23 +28,48 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 public class PartnerOAuth2UserService implements OAuth2UserService<OAuth2UserRequest, OAuth2User> {
     private final PartnerProperties partner;
     private final OAuth2UserService<OAuth2UserRequest, OAuth2User> userInfo = new DefaultOAuth2UserService();
-    private final JwtDecoder jwtDecoder;
+    /** volatile + lazy: token-key needs the SSO's answer, which must not be required at startup */
+    private volatile JwtDecoder jwtDecoder;
 
     public PartnerOAuth2UserService(PartnerProperties partner) {
         this.partner = partner;
-        // built once up front (no network here: keys are fetched on first use and cached), so logins never queue on a lock
-        this.jwtDecoder = partner.isSso() && partner.isJwtUserSource() ? buildDecoder(partner) : null;
+        // jwks / public-key / hmac need no network: build now. token-key is fetched on the first login.
+        if (partner.isSso() && partner.isJwtUserSource() && !"token-key".equals(partner.getJwtKeySource())) {
+            this.jwtDecoder = buildDecoder(partner, null, null);
+        }
     }
 
-    private static JwtDecoder buildDecoder(PartnerProperties p) {
-        NimbusJwtDecoder.JwkSetUriJwtDecoderBuilder b = NimbusJwtDecoder.withJwkSetUri(p.getJwkSetUri());
-        for (String a : p.getJwtAlgorithms()) b.jwsAlgorithm(SignatureAlgorithm.from(a));
-        NimbusJwtDecoder d = b.build();
-        OAuth2TokenValidator<Jwt> v = p.getJwtIssuer().trim().isEmpty()
+    private static OAuth2TokenValidator<Jwt> validator(PartnerProperties p) {
+        // the old spring-security-oauth2 tokens have no "iss": leave jwt-issuer empty for them
+        return p.getJwtIssuer().trim().isEmpty()
             ? new DelegatingOAuth2TokenValidator<>(new JwtTimestampValidator())     // signature + expiry
-            : JwtValidators.createDefaultWithIssuer(p.getJwtIssuer().trim()); // + issuer
-        d.setJwtValidator(v);
-        return d;
+            : JwtValidators.createDefaultWithIssuer(p.getJwtIssuer().trim());       // + issuer
+    }
+
+    static JwtDecoder buildDecoder(PartnerProperties p, String clientId, String clientSecret) {
+        switch (p.getJwtKeySource()) {
+            case "token-key":
+                return LegacyJwtDecoders.rsa(LegacyJwtDecoders.fromTokenKeyEndpoint(p.getTokenKeyUri(), clientId, clientSecret, 10000), validator(p));
+            case "public-key":
+                return LegacyJwtDecoders.rsa(LegacyJwtDecoders.pem(readPem(p.getPublicKey())), validator(p));
+            case "hmac":
+                return LegacyJwtDecoders.hmac(p.getHmacSecret(), validator(p));
+            default:
+                NimbusJwtDecoder.JwkSetUriJwtDecoderBuilder b = NimbusJwtDecoder.withJwkSetUri(p.getJwkSetUri());
+                for (String a : p.getJwtAlgorithms()) b.jwsAlgorithm(SignatureAlgorithm.from(a));
+                NimbusJwtDecoder d = b.build();
+                d.setJwtValidator(validator(p));
+                return d;
+        }
+    }
+
+    private static String readPem(String v) {
+        if (!v.trim().startsWith("file:")) return v;
+        try {
+            return new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(v.trim().substring(5))), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("cannot read app.partner.public-key " + v, e);
+        }
     }
 
     @Override
@@ -55,7 +80,7 @@ public class PartnerOAuth2UserService implements OAuth2UserService<OAuth2UserReq
         }
         Map<String, Object> attrs;
         if (partner.isJwtUserSource()) {
-            attrs = new HashMap<>(decode(request.getAccessToken().getTokenValue()).getClaims());
+            attrs = new HashMap<>(decode(request).getClaims());
         } else {
             attrs = new HashMap<>(userInfo.loadUser(request).getAttributes());
         }
@@ -65,9 +90,24 @@ public class PartnerOAuth2UserService implements OAuth2UserService<OAuth2UserReq
         return new DefaultOAuth2User(PartnerRules.authorities(), attrs, nameAttr);
     }
 
-    private Jwt decode(String token) {
+    private Jwt decode(OAuth2UserRequest request) {
+        JwtDecoder d = jwtDecoder;
+        if (d == null) {
+            synchronized (this) {
+                if (jwtDecoder == null) {
+                    try {
+                        jwtDecoder = buildDecoder(partner, request.getClientRegistration().getClientId(),
+                            request.getClientRegistration().getClientSecret());
+                    } catch (RuntimeException e) {      // SSO key endpoint down: refuse this login, retry next time
+                        org.slf4j.LoggerFactory.getLogger(getClass()).warn("[partner-sso] cannot load signing key: {}", e.getMessage());
+                        throw PartnerRules.denied("signing_key_unavailable");
+                    }
+                }
+                d = jwtDecoder;
+            }
+        }
         try {
-            return jwtDecoder.decode(token);
+            return d.decode(request.getAccessToken().getTokenValue());
         } catch (JwtException e) {
             throw PartnerRules.denied("invalid_access_token");
         }

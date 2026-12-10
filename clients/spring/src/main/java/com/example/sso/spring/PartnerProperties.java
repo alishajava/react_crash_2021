@@ -26,8 +26,22 @@ public class PartnerProperties {
     // ---- existing SSO that is plain OAuth2 (not OIDC): scope WITHOUT "openid" in the registration ----
     /** userinfo: read the user from the SSO's user-info-uri | jwt: read the user from the JWT access token */
     private String userSource = "userinfo";
-    /** jwt: the SSO's public keys (JWKS) to check the access token signature. Required for jwt. */
+    /**
+     * jwt: where the signature key comes from
+     *   jwks       - standard JWKS (jwk-set-uri)
+     *   token-key  - old spring-security-oauth2 server: GET /oauth/token_key (token-key-uri)
+     *   public-key - RSA public key as PEM (public-key: text, or "file:C:/sso/legacy-public.pem")
+     *   hmac       - shared secret (hmac-secret), when the old server uses setSigningKey("...")
+     */
+    private String jwtKeySource = "jwks";
+    /** jwt + jwks: the SSO's public keys (JWKS) */
     private String jwkSetUri = "";
+    /** jwt + token-key: e.g. https://sso.corp.example/oauth/token_key */
+    private String tokenKeyUri = "";
+    /** jwt + public-key: PEM text or file:path */
+    private String publicKey = "";
+    /** jwt + hmac: the shared signing secret (keep it out of files: environment variable) */
+    private String hmacSecret = "";
     /** jwt: expected "iss" of the access token (recommended) */
     private String jwtIssuer = "";
     /** attribute used as the user name (OAuth2 path) */
@@ -51,8 +65,19 @@ public class PartnerProperties {
         if (!src.equals("userinfo") && !src.equals("jwt")) {
             throw new IllegalStateException("app.partner.user-source must be userinfo or jwt");
         }
-        if (isSso() && isJwtUserSource() && blank(jwkSetUri)) {
-            throw new IllegalStateException("app.partner.user-source=jwt needs app.partner.jwk-set-uri (the SSO's public keys) to check the token signature");
+        if (isSso() && isJwtUserSource()) {
+            String ks = jwtKeySource == null ? "" : jwtKeySource.trim().toLowerCase();
+            if (ks.equals("jwks") && blank(jwkSetUri)) {
+                throw new IllegalStateException("app.partner.user-source=jwt needs app.partner.jwk-set-uri (the SSO's public keys) to check the token signature");
+            } else if (ks.equals("token-key") && blank(tokenKeyUri)) {
+                throw new IllegalStateException("app.partner.jwt-key-source=token-key needs app.partner.token-key-uri (e.g. https://sso/oauth/token_key)");
+            } else if (ks.equals("public-key") && blank(publicKey)) {
+                throw new IllegalStateException("app.partner.jwt-key-source=public-key needs app.partner.public-key (PEM text or file:path)");
+            } else if (ks.equals("hmac") && blank(hmacSecret)) {
+                throw new IllegalStateException("app.partner.jwt-key-source=hmac needs app.partner.hmac-secret");
+            } else if (!ks.equals("jwks") && !ks.equals("token-key") && !ks.equals("public-key") && !ks.equals("hmac")) {
+                throw new IllegalStateException("app.partner.jwt-key-source must be jwks, token-key, public-key or hmac");
+            }
         }
         // a typo in a rule must stop startup, not turn every partner login into an error page
         for (String rule : new String[] {allowRule, denyRule}) {
@@ -78,6 +103,14 @@ public class PartnerProperties {
     public void setEmailAttribute(String v) { emailAttribute = v; }
     public String getUserSource() { return userSource; }
     public void setUserSource(String v) { userSource = v; }
+    public String getJwtKeySource() { return jwtKeySource == null ? "jwks" : jwtKeySource.trim().toLowerCase(); }
+    public void setJwtKeySource(String v) { jwtKeySource = v; }
+    public String getTokenKeyUri() { return tokenKeyUri; }
+    public void setTokenKeyUri(String v) { tokenKeyUri = v; }
+    public String getPublicKey() { return publicKey; }
+    public void setPublicKey(String v) { publicKey = v; }
+    public String getHmacSecret() { return hmacSecret; }
+    public void setHmacSecret(String v) { hmacSecret = v; }
     public String getJwkSetUri() { return jwkSetUri; }
     public void setJwkSetUri(String v) { jwkSetUri = v; }
     public String getJwtIssuer() { return jwtIssuer; }

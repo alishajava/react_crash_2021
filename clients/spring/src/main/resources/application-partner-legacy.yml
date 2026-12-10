@@ -1,0 +1,59 @@
+# Profile "partner-legacy": partners log in through an EXISTING SSO built with the old
+# spring-security-oauth2 2.x library (@EnableAuthorizationServer, the co-de.tistory.com/29 style):
+#   /oauth/authorize, /oauth/token, /oauth/token_key (public key as PEM, not JWKS), /oauth/check_token
+#   JWT access token: user_name, authorities, client_id, scope, exp, jti (+ TokenEnhancer fields) - no sub, no iss
+#   no userinfo, no OIDC, no PKCE, logout = the SSO's own /logout
+#   java -jar app.jar --spring.profiles.active=partner-legacy
+# Employees still use the new Keycloak (OIDC, registration "keycloak" in application.yml).
+# The local defaults point at ../../legacy-sso-demo (port 8181).
+# The old SSO is a plain Spring app whose session cookie is also JSESSIONID. When it shares a host name with this
+# app (different port, or localhost while testing) the two overwrite each other's cookie and the login ends in
+# "authorization_request_not_found". A different name for this app's cookie avoids it.
+server:
+  servlet:
+    session:
+      cookie:
+        name: ${APP_SESSION_COOKIE:APPSESSIONID}
+
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          partner-sso:
+            client-id: ${PARTNER_SSO_CLIENT_ID:spring-app-partner}
+            client-secret: ${PARTNER_SSO_CLIENT_SECRET:dev-partner-secret-change-me-1234}
+            # old server: Basic works always; client_secret_post only with allowFormAuthenticationForClients()
+            client-authentication-method: ${PARTNER_SSO_CLIENT_AUTH:client_secret_basic}
+            authorization-grant-type: authorization_code
+            scope: ${PARTNER_SSO_SCOPE:read}               # the client's scopes on the old server (read/write)
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"   # must be in the client's redirectUris
+        provider:
+          partner-sso:
+            authorization-uri: ${PARTNER_SSO_AUTHORIZE_URL:http://localhost:8181/oauth/authorize}
+            token-uri: ${PARTNER_SSO_TOKEN_URL:http://localhost:8181/oauth/token}
+            user-name-attribute: ${PARTNER_SSO_USER_NAME_ATTR:user_name}
+
+app:
+  partner:
+    login-mode: sso
+    registration-id: partner-sso
+    user-source: jwt
+    # token-key = GET /oauth/token_key once (first partner login), RSA. If tokenKeyAccess is not permitAll(),
+    # the client id/secret above are sent as Basic auth.
+    #   public-key: give the PEM instead (PARTNER_PUBLIC_KEY="file:C:/sso/legacy-public.pem")
+    #   hmac      : the SSO uses setSigningKey("...")  -> PARTNER_JWT_KEY_SOURCE=hmac, PARTNER_HMAC_SECRET=...
+    jwt-key-source: ${PARTNER_JWT_KEY_SOURCE:token-key}
+    token-key-uri: ${PARTNER_TOKEN_KEY_URI:http://localhost:8181/oauth/token_key}
+    public-key: ${PARTNER_PUBLIC_KEY:}
+    hmac-secret: ${PARTNER_HMAC_SECRET:}
+    jwt-issuer: ""                                         # the old tokens have no "iss"
+    user-name-attribute: ${PARTNER_SSO_USER_NAME_ATTR:user_name}
+    pkce: ${PARTNER_PKCE:false}                            # the old server does not check PKCE
+    # the SSO's logout (Spring Security /logout). It ends the SSO session; it does not come back to this app.
+    logout-url: ${PARTNER_LOGOUT_URL:http://localhost:8181/logout}
+    # REQUIRED: keep employees out (they would skip NAC + OTP). With this library the role is in "authorities";
+    # a TokenEnhancer field such as user_type works too (user_type:PARTNER).
+    allow-rule: ${PARTNER_ALLOW_RULE:authorities:ROLE_PARTNER}
+    deny-rule: ${PARTNER_DENY_RULE:}
+    deny-email-domains: ${PARTNER_DENY_EMAIL_DOMAINS:corp.example}
