@@ -10,6 +10,7 @@ import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.oauth2.core.user.OAuth2User;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
@@ -27,10 +28,23 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 public class PartnerOAuth2UserService implements OAuth2UserService<OAuth2UserRequest, OAuth2User> {
     private final PartnerProperties partner;
     private final OAuth2UserService<OAuth2UserRequest, OAuth2User> userInfo = new DefaultOAuth2UserService();
-    private JwtDecoder jwtDecoder;
+    private final JwtDecoder jwtDecoder;
 
     public PartnerOAuth2UserService(PartnerProperties partner) {
         this.partner = partner;
+        // built once up front (no network here: keys are fetched on first use and cached), so logins never queue on a lock
+        this.jwtDecoder = partner.isSso() && partner.isJwtUserSource() ? buildDecoder(partner) : null;
+    }
+
+    private static JwtDecoder buildDecoder(PartnerProperties p) {
+        NimbusJwtDecoder.JwkSetUriJwtDecoderBuilder b = NimbusJwtDecoder.withJwkSetUri(p.getJwkSetUri());
+        for (String a : p.getJwtAlgorithms()) b.jwsAlgorithm(SignatureAlgorithm.from(a));
+        NimbusJwtDecoder d = b.build();
+        OAuth2TokenValidator<Jwt> v = p.getJwtIssuer().trim().isEmpty()
+            ? new DelegatingOAuth2TokenValidator<>(new JwtTimestampValidator())     // signature + expiry
+            : JwtValidators.createDefaultWithIssuer(p.getJwtIssuer().trim()); // + issuer
+        d.setJwtValidator(v);
+        return d;
     }
 
     @Override
@@ -51,15 +65,7 @@ public class PartnerOAuth2UserService implements OAuth2UserService<OAuth2UserReq
         return new DefaultOAuth2User(PartnerRules.authorities(), attrs, nameAttr);
     }
 
-    private synchronized Jwt decode(String token) {
-        if (jwtDecoder == null) {
-            NimbusJwtDecoder d = NimbusJwtDecoder.withJwkSetUri(partner.getJwkSetUri()).build();
-            OAuth2TokenValidator<Jwt> v = partner.getJwtIssuer().trim().isEmpty()
-                ? new DelegatingOAuth2TokenValidator<>(new JwtTimestampValidator())     // signature + expiry
-                : JwtValidators.createDefaultWithIssuer(partner.getJwtIssuer().trim()); // + issuer
-            d.setJwtValidator(v);
-            jwtDecoder = d;
-        }
+    private Jwt decode(String token) {
         try {
             return jwtDecoder.decode(token);
         } catch (JwtException e) {

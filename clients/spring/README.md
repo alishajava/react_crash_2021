@@ -24,7 +24,7 @@ SSO_ACR_VALUES=mfa SSO_REQUIRE_ACR=mfa mvn spring-boot:run   # http://localhost:
 hong / hong1234 (OTP 필요, `docs/keycloak.md`의 데모 시크릿) 로 로그인 → `/me`, `/admin/home` 확인.
 kim 은 Admins가 아니라 `/admin/home` 이 403, OTP가 미등록이면 Keycloak이 등록 화면을 먼저 보여 줍니다.
 
-테스트: `mvn test` 20개 (OTP 판정, 보안 설정 기동·리다이렉트, 협력사 폼 로그인, 기존 SSO 모드의 분기·차단 규칙, OAuth2 + JWT/사용자 정보 주소 검증)
+테스트: `mvn test` 26개 (OTP 판정, 보안 설정 기동·리다이렉트, 협력사 폼 로그인, 기존 SSO 모드의 분기·차단 규칙, OAuth2 + JWT/사용자 정보 주소 검증)
 
 ## 협력사 로그인 방식
 
@@ -47,6 +47,7 @@ kim 은 Admins가 아니라 `/admin/home` 이 403, OTP가 미등록이면 Keyclo
 | client-id / secret, 시크릿 전달 방식(basic/post) | `PARTNER_SSO_CLIENT_ID`, `PARTNER_SSO_CLIENT_SECRET`, `PARTNER_SSO_CLIENT_AUTH` |
 | scope | `PARTNER_SSO_SCOPE` (`openid` 를 넣지 마세요) |
 | 사용자 판단 방법: **JWT 서명 키(JWKS 주소)** 와 발급자(iss), 또는 **사용자 정보 주소** | `PARTNER_USER_SOURCE=jwt` + `PARTNER_JWK_SET_URI`, `PARTNER_JWT_ISSUER` / `PARTNER_USER_SOURCE=userinfo` + `PARTNER_SSO_USERINFO_URL` |
+| JWT 서명 알고리즘 (RS256 외: ES256, PS256 등) | `PARTNER_JWT_ALGORITHMS` (기본 `RS256`, 여러 개는 쉼표) |
 | 사용자 ID 로 쓸 값 | `PARTNER_SSO_USER_NAME_ATTR` (기본 `sub`) |
 | **임직원/협력사 구분 값** (필수) | `PARTNER_ALLOW_RULE` 등 (아래) |
 | 로그아웃 주소 (OAuth2 는 표준 로그아웃이 없음) | `PARTNER_LOGOUT_URL` (`{baseUrl}` 은 이 앱 주소로 바뀜). 비우면 앱 세션만 종료 |
@@ -66,7 +67,8 @@ kim 은 Admins가 아니라 `/admin/home` 이 403, OTP가 미등록이면 Keyclo
 기존 SSO 에 임직원 계정이 남아 있으면, 임직원이 그쪽으로 로그인해 **NAC·OTP 를 건너뛸 수 있습니다.** 그래서 `sso` 모드는 아래 중 하나 이상이 없으면 **앱이 시작되지 않습니다.**
 - `app.partner.allow-rule` (권장): 협력사만 통과, 예 `userType:PARTNER|VENDOR`
 - `app.partner.deny-rule`: 임직원 거부, 예 `userType:EMP`
-- `app.partner.deny-email-domains`: 임직원 메일 도메인 거부, 예 `corp.example`
+- `app.partner.deny-email-domains`: 임직원 메일 도메인 거부, 예 `corp.example` (하위 도메인 `mail.corp.example` 도 거부. 이 규칙만 쓰는 경우 메일 값이 없는 로그인도 거부)
+- 규칙을 잘못 쓰면(예 `claim:` 없이 `PARTNER`) 앱이 시작되지 않습니다. 필요한 등록(registration)이나 사용자 정보 주소가 빠져도 시작 단계에서 알려 줍니다.
 
 어떤 클레임으로 임직원/협력사를 구분할 수 있는지는 **기존 SSO 담당에게 확인**해야 합니다. 거부되면 `/?sso=denied` 로 돌아옵니다.
 

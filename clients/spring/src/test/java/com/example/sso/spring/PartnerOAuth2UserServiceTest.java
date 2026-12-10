@@ -141,4 +141,20 @@ class PartnerOAuth2UserServiceTest {
         p.setAllowRule("userType:PARTNER");
         assertTrue(assertThrows(IllegalStateException.class, p::validate).getMessage().contains("jwk-set-uri"));
     }
+
+    @Test void otherSignatureAlgorithmsWhenConfigured() throws Exception {
+        com.nimbusds.jose.jwk.ECKey ec = new com.nimbusds.jose.jwk.gen.ECKeyGenerator(com.nimbusds.jose.jwk.Curve.P_256).keyID("e1").generate();
+        http.removeContext("/jwks");
+        http.createContext("/jwks", ex -> send(ex, new JWKSet(ec.toPublicJWK()).toString()));
+        JWTClaimsSet c = new JWTClaimsSet.Builder().subject("p3").issuer("https://old-sso.test").claim("userType", "PARTNER")
+            .claim("email", "p3@partner.example").expirationTime(new Date(System.currentTimeMillis() + 300_000)).build();
+        SignedJWT j = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.ES256).keyID("e1").build(), c);
+        j.sign(new com.nimbusds.jose.crypto.ECDSASigner(ec));
+        String token = j.serialize();
+
+        assertEquals("invalid_access_token", code(() -> new PartnerOAuth2UserService(props("jwt")).loadUser(request("partner-sso", token))));
+        PartnerProperties p = props("jwt");
+        p.setJwtAlgorithms(java.util.Arrays.asList("RS256", "ES256"));
+        assertEquals("p3", new PartnerOAuth2UserService(p).loadUser(request("partner-sso", token)).getName());
+    }
 }

@@ -19,11 +19,16 @@ final class PartnerRules {
         if (!p.getDenyRule().trim().isEmpty() && SsoOidcUserService.matches(attrs, p.getDenyRule())) {
             throw denied("employee_must_use_new_sso");
         }
-        Object email = attrs.get(p.getEmailAttribute());
-        if (email != null) {
-            String e = String.valueOf(email).toLowerCase();
+        if (!p.getDenyEmailDomains().isEmpty()) {
+            Object email = attrs.get(p.getEmailAttribute());
+            String e = email == null ? "" : String.valueOf(email).trim().toLowerCase();
+            if (e.isEmpty() && p.getAllowRule().trim().isEmpty()) {
+                // the domain check is the only thing standing between employees and this login: no e-mail, no entry
+                throw denied("no_email_to_check");
+            }
             for (String d : p.getDenyEmailDomains()) {
-                if (e.endsWith("@" + d.trim().toLowerCase())) throw denied("employee_must_use_new_sso");
+                String dom = d.trim().toLowerCase();
+                if (e.endsWith("@" + dom) || e.endsWith("." + dom)) throw denied("employee_must_use_new_sso"); // + subdomains
             }
         }
     }
