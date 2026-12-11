@@ -3,18 +3,18 @@
 Keycloak은 오픈소스 로그인 서버입니다. 이 프로젝트의 SSO 서버는 SAML 2.0으로 IdP에 연결되므로,
 개발용 가짜 IdP(`npm run dev-idp`) 대신 Keycloak을 붙일 수 있습니다. 코드는 바꾸지 않고 설정만 바꿉니다.
 
-> 이 저장소의 Linux 환경에서 Keycloak 26.0.7 + 이 문서의 설정으로 로그인, 이름·사번·부서·직급·그룹 전달까지 확인했습니다.
+> 이 저장소의 Linux 환경에서 Keycloak 26.0.7 과 **26.8.2**(현장 버전) + 이 문서의 설정으로 로그인, 이름·사번·부서·직급·그룹 전달, OTP, 로그아웃까지 확인했습니다.
 > Windows 명령은 직접 실행해 보지 못했습니다. 막히면 화면을 알려 주세요.
 
 ## 1. 준비
 
 - **Java 17 이상** (Keycloak용). Tomcat 9용 Java 8과 달라도 됩니다. `java -version` 으로 확인하세요.
-- [Keycloak 26.0.x ZIP](https://github.com/keycloak/keycloak/releases) 을 받아 `C:\keycloak` 에 풉니다. (이하 `C:\keycloak\keycloak-26.0.7`)
+- [Keycloak 26.8.2 ZIP](https://github.com/keycloak/keycloak/releases) (현장과 같은 버전) 을 받아 `C:\keycloak` 에 풉니다. (이하 `C:\keycloak\keycloak-26.8.2`)
 - 포트: Keycloak `8180` (개발용 IdP 8080, Tomcat 8081과 겹치지 않음)
 
 ## 2. 미리 만든 설정(realm) 불러오기
 
-> 이미 예전 설정을 불러왔다면: Keycloak 을 끄고 `C:\keycloak\keycloak-26.0.7\data\h2` 폴더를 지운 뒤 아래를 다시 하세요(로그아웃 연동 설정이 추가되었습니다). 그 뒤 3번의 메타데이터도 **다시 내려받고** SSO 서버를 재시작해야 합니다(서명 키가 새로 생성됩니다).
+> 이미 예전 설정을 불러왔다면: Keycloak 을 끄고 `C:\keycloak\keycloak-26.8.2\data\h2` 폴더를 지운 뒤 아래를 다시 하세요(로그아웃 연동 설정이 추가되었습니다). 그 뒤 3번의 메타데이터도 **다시 내려받고** SSO 서버를 재시작해야 합니다(서명 키가 새로 생성됩니다).
 
 저장소의 `keycloak\realm-sso-demo.json` 에 다음이 들어 있습니다.
 - 사용자 `hong` / `hong1234` (홍길동, 개발팀 팀장, 그룹 Employees·Admins)
@@ -22,9 +22,9 @@ Keycloak은 오픈소스 로그인 서버입니다. 이 프로젝트의 SSO 서�
 - 우리 SSO 서버용 SAML 클라이언트 (`http://localhost:3000`)
 
 ```
-mkdir C:\keycloak\keycloak-26.0.7\data\import
-copy keycloak\realm-sso-demo.json C:\keycloak\keycloak-26.0.7\data\import\
-cd C:\keycloak\keycloak-26.0.7
+mkdir C:\keycloak\keycloak-26.8.2\data\import
+copy keycloak\realm-sso-demo.json C:\keycloak\keycloak-26.8.2\data\import\
+cd C:\keycloak\keycloak-26.8.2
 set KC_BOOTSTRAP_ADMIN_USERNAME=admin
 set KC_BOOTSTRAP_ADMIN_PASSWORD=admin
 bin\kc.bat start-dev --http-port=8180 --import-realm
