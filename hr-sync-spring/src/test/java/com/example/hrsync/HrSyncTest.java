@@ -56,7 +56,100 @@ class HrSyncTest {
             ex.getResponseBody().write(b);
             ex.close();
         });
+        // stand-in for a "/mc2/rest" NAC: API key in the query, numbered pages, list under "result"
+        http.createContext("/mc2/rest/users", ex -> {
+            java.util.Map<String, String> q = new HashMap<>();
+            String raw = ex.getRequestURI().getRawQuery();
+            for (String kv : raw == null ? new String[0] : raw.split("&")) {
+                String[] p = kv.split("=", 2);
+                q.put(p[0], p.length > 1 ? java.net.URLDecoder.decode(p[1], "UTF-8") : "");
+            }
+            seenQueries.add(raw);
+            if (!"{key-123}".equals(q.get("apiKey"))) {
+                ex.sendResponseHeaders(401, -1); ex.close(); return;
+            }
+            int page = Integer.parseInt(q.getOrDefault("page", "1"));
+            int size = Integer.parseInt(q.getOrDefault("pageSize", "30"));
+            StringBuilder items = new StringBuilder();
+            for (int i = (page - 1) * size; i < Math.min(mc2Total.get(), page * size); i++) {
+                if (items.length() > 0) items.append(',');
+                items.append("{\"user_id\":\"E").append(2000 + i).append("\",\"user_name\":\"u").append(i)
+                    .append("\",\"user_dept\":\"D\",\"user_position\":\"P\",\"user_email\":\"u").append(i)
+                    .append("@corp.example\",\"user_status\":").append(i == 2 ? 0 : 1).append("}");
+            }
+            byte[] b = ("{\"total\":" + mc2Total.get() + ",\"result\":[" + items + "]}").getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
         http.start();
+    }
+
+    private final java.util.List<String> seenQueries = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final java.util.concurrent.atomic.AtomicInteger mc2Total = new java.util.concurrent.atomic.AtomicInteger(5);
+
+    private HrSyncProperties.Rest mc2(String key, int pageSize) {
+        HrSyncProperties.Rest r = new HrSyncProperties.Rest();
+        r.setUrl("http://127.0.0.1:" + http.getAddress().getPort() + "/mc2/rest/users?view=user");
+        r.setRoot("result");
+        r.setPaging("page");
+        r.setPageSize(pageSize);
+        r.setApiKey(key);
+        return r;
+    }
+
+    private static Map<String, String> mc2Map() {
+        Map<String, String> m = new HashMap<>();
+        m.put("employeeId", "user_id"); m.put("name", "user_name"); m.put("email", "user_email");
+        m.put("department", "user_dept"); m.put("title", "user_position"); m.put("status", "user_status");
+        return m;
+    }
+
+    @Test
+    void mc2Nac_apiKeyNumberedPages_statusDecidesActive() throws Exception {
+        service(new RestHrSource(mc2("{key-123}", 2)), mc2Map(), "1").syncOnce();
+        assertEquals(5L, ((Number) col("SELECT COUNT(*) FROM hr_employee")).longValue());
+        assertEquals(0, ((Number) col("SELECT active FROM hr_employee WHERE employee_id='E2002'")).intValue());   // status 0
+        assertEquals(1, ((Number) col("SELECT active FROM hr_employee WHERE employee_id='E2004'")).intValue());
+        // pages 1,2,3 (2+2+1), the last one short -> stop; key and other params kept on every page
+        assertEquals(3, seenQueries.size());
+        assertTrue(seenQueries.get(2).contains("page=3") && seenQueries.get(2).contains("pageSize=2")
+            && seenQueries.get(2).contains("view=user") && seenQueries.get(2).contains("apiKey=%7Bkey-123%7D"), seenQueries.get(2));
+        // exact multiple of the page size: one extra, empty page ends it
+        seenQueries.clear();
+        mc2Total.set(4);
+        service(new RestHrSource(mc2("{key-123}", 2)), mc2Map(), "1").syncOnce();
+        assertEquals(3, seenQueries.size());
+    }
+
+    @Test
+    void mc2Nac_wrongKey_failsWithoutLeakingTheKey() {
+        RestHrSource src = new RestHrSource(mc2("secret-WRONG", 2));
+        Exception e = assertThrows(Exception.class, () -> service(src, mc2Map(), "1").syncOnce());
+        String all = e.toString() + (e.getCause() == null ? "" : e.getCause().toString());
+        assertFalse(all.contains("secret-WRONG"), all);
+        assertTrue(all.contains("401"), all);
+        assertFalse(src.describe().contains("secret-WRONG"));
+        // unreachable host: the I/O error message carries the URL -> masked too
+        HrSyncProperties.Rest down = mc2("secret-WRONG", 2);
+        down.setUrl("http://127.0.0.1:1/mc2/rest/users");
+        down.setTimeoutMs(1000);
+        Exception e2 = assertThrows(Exception.class, () -> new RestHrSource(down).readAll());
+        assertFalse(e2.getMessage().contains("secret-WRONG"), e2.getMessage());
+    }
+
+    @Test
+    void mc2Nac_pageParamIgnored_stopsAtMaxPages() {
+        // a server that ignores "page" would return the same full page forever
+        mc2Total.set(1000);
+        HrSyncProperties.Rest r = mc2("{key-123}", 10);
+        r.setMaxPages(3);
+        r.setPageSize(1);
+        assertThrows(IllegalStateException.class, () -> new RestHrSource(r).readAll());
+        HrSyncProperties.Rest bad = mc2("{key-123}", 10);
+        bad.setPaging("offset");
+        assertThrows(IllegalStateException.class, () -> new RestHrSource(bad));
     }
 
     @AfterEach

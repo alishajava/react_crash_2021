@@ -32,3 +32,4 @@ NAC_LOOKUP_KEY=email
 ```
 개발용 IdP(`npm run dev-idp`)의 사용자 이메일과 가짜 NAC의 사용자(`hong@corp.example`, `kim@corp.example`)가 같으면 로그인 후 `/api/me` 에 부서·직급·그룹이 채워집니다.
 (ERS 형태 프리셋은 `NAC_PRESET=cisco-ise`, `NAC_BASE_URL=http://127.0.0.1:9060`, `NAC_API_USER=dev`, `NAC_API_PASSWORD=dev`.)
+(`/mc2/rest` 형태 프리셋은 `NAC_PRESET=nac-mc2`, `NAC_BASE_URL=http://127.0.0.1:9060`, `NAC_API_KEY=dev-api-key`.)

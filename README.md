@@ -113,6 +113,12 @@ ISE에서: Administration → System → Settings → API Settings에서 **ERS (
 *ERS Operator* 그룹의 관리자를 만들고, 인사 값을 사용자 커스텀 속성으로 추가합니다
 (Administration → Identity Management → Settings → User Custom Attributes: `employeeId`,
 `department`, `title`, `manager`). ERS는 Identity Group을 GUID로 돌려주므로 `NAC_GROUP_MAP`으로 이름에 매핑하세요.
+
+#### `/mc2/rest` 형식 NAC
+
+REST API가 `https://NAC:8443/mc2/rest/...` 에 있고 API Key를 `?apiKey=` 로 받는 NAC는 `NAC_PRESET=nac-mc2`,
+`NAC_BASE_URL`, `NAC_API_KEY`를 설정합니다. `GET /mc2/rest/users/{사번}`을 호출해 `user_dept`, `user_position` 등을 읽습니다.
+API Key는 조회 전용 관리자 계정으로 발급받고, 로그에는 남지 않습니다. 인사 정보 일괄 동기화는 `hr-sync-spring`의 `nac-mc2` 프로필을 보세요.
 제한: ERS는 ISE *내부* 사용자만 조회하며 AD/LDAP 사용자는 조회하지 못합니다. 사용자가 AD에 있다면
 인사 정보를 SAML 응답에 담아 받으세요(`SAML_ATTR_MAP`).
 

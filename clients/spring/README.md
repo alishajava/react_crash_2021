@@ -123,7 +123,7 @@ kim 은 Admins가 아니라 `/admin/home` 이 403, OTP가 미등록이면 Keyclo
 | `cookie.secure: true` | https 뒤에서 켜기 |
 
 ## 확인된 것 / 아직 아닌 것
-- 확인: Keycloak 26 실제 기동 + 브라우저로 로그인, OTP 요구(틀린 코드 거부), `acr=mfa` 통과, 그룹 권한, 로그아웃 후 재로그인 시 비밀번호 재요구
+- 확인: Keycloak 26.0.7 과 **26.8.2**(현장 버전) 실제 기동 + 브라우저로 로그인 (26.8.2: OTP 모드, 운영 모드(acr 없음), `partner-legacy`, `partner-oauth2` 모두 통과), OTP 요구(틀린 코드 거부), `acr=mfa` 통과, 그룹 권한, 로그아웃 후 재로그인 시 비밀번호 재요구
 - 미확인: 실제 운영 Keycloak, 협력사 계정 DB 연동, **Back-channel logout**(다른 앱 세션 동시 종료)
 
 ## 버전별 참고

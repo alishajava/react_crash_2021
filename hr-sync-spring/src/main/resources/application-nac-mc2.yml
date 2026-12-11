@@ -1,0 +1,32 @@
+# Profile "nac-mc2": read the employee list from a NAC whose REST API lives under /mc2/rest
+# (https port 8443, API key in the query string, user fields user_*).
+#   java -jar hr-sync.jar --spring.profiles.active=nac-mc2
+# Local try-out without the real NAC: cd ../server && npm run dev-nac   (stand-in on http://127.0.0.1:9060)
+#
+# CHECK ON THE REAL DEVICE FIRST (one call, then adjust below):
+#   curl "https://NAC:8443/mc2/rest/users?page=1&pageSize=2&apiKey=KEY"
+#   - where the list is in the answer          -> HR_SYNC_REST_ROOT   (the stand-in uses "result")
+#   - which field holds the employee number    -> field-map.employeeId (user_id, or a user_customNN)
+#   - which user_status value means "employed" -> HR_SYNC_ACTIVE_VALUES (the stand-in uses 1)
+# Ask for an API key of a READ-ONLY admin account: the key has all rights of its account.
+# The NAC certificate: import it into the JRE trust store (keytool), never switch TLS checks off.
+hr-sync:
+  source: rest
+  active-values: ${HR_SYNC_ACTIVE_VALUES:1}
+  field-map:
+    employeeId: ${HR_NAC_EMPLOYEE_ID_FIELD:user_id}
+    name: user_name
+    email: user_email
+    department: user_dept
+    title: user_position
+    status: user_status
+    manager: ${HR_NAC_MANAGER_FIELD:user_custom01}     # site specific (custom field) - no standard manager field
+  rest:
+    url: ${HR_SYNC_REST_URL:http://127.0.0.1:9060/mc2/rest/users}   # real: https://NAC:8443/mc2/rest/users
+    root: ${HR_SYNC_REST_ROOT:result}
+    paging: page                       # ?page=1&pageSize=100, 2, 3 ... until a short page
+    page-size: ${HR_SYNC_REST_PAGE_SIZE:100}
+    api-key: ${HR_SYNC_REST_API_KEY:}  # environment variable only; masked in logs
+    api-key-param: apiKey
+    token: ""
+    username: ""

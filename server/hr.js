@@ -46,6 +46,19 @@ const PRESETS = {
       groups: 'identityGroups', // comma-separated group IDs (GUIDs); map with NAC_GROUP_MAP
     }),
   },
+  // NAC products with a "/mc2/rest" API (https port 8443, API key as ?apiKey=, user fields user_*).
+  // Which field holds the employee number / manager differs per site: override with NAC_FIELD_MAP.
+  'nac-mc2': {
+    NAC_API_PATH: '/mc2/rest/users/{id}',
+    NAC_API_KEY_PARAM: 'apiKey',
+    NAC_FIELD_MAP: JSON.stringify({
+      employeeId: 'user_id',
+      department: 'user_dept',
+      title: 'user_position',
+      manager: 'user_custom01',
+      groups: 'user_memberships',
+    }),
+  },
 };
 
 function normalize(field, value) {
@@ -88,8 +101,16 @@ function createHrResolver(rawEnv = process.env) {
     return h;
   }
 
+  // API key in the query string (e.g. ?apiKey=...) for NACs that do not take a header. Never logged.
+  function withApiKey(url) {
+    if (!env.NAC_API_KEY) return url;
+    const u = new URL(url);
+    u.searchParams.set(env.NAC_API_KEY_PARAM || 'apiKey', env.NAC_API_KEY);
+    return u.toString();
+  }
+
   async function fetchNac(key) {
-    const url = nacUrl.replace('{id}', encodeURIComponent(key));
+    const url = withApiKey(nacUrl.replace('{id}', encodeURIComponent(key)));
     const res = await fetch(url, { headers: nacHeaders(), signal: AbortSignal.timeout(timeout) });
     if (!res.ok) throw new Error(`NAC API responded ${res.status}`);
     const body = await res.json();
