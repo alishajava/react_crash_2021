@@ -85,6 +85,24 @@ test('dev NAC: generic and Cisco ISE shapes feed the HR resolver', async () => {
   } finally { nac.close(); }
 });
 
+test('dev NAC "/mc2/rest" shape: API key in the query, user_* fields, paged list', async () => {
+  const nac = createDevNac().listen(0, '127.0.0.1');
+  await new Promise((r) => nac.once('listening', r));
+  const base = `http://127.0.0.1:${nac.address().port}`;
+  const warn = console.warn; const warned = [];
+  console.warn = (m) => warned.push(String(m));
+  try {
+    const hr = await createHrResolver({ NAC_PRESET: 'nac-mc2', NAC_BASE_URL: base, NAC_API_KEY: 'dev-api-key' })({ nameID: 'hong@corp.example', employeeNumber: 'E1001' });
+    assert.deepStrictEqual([hr.hrSource, hr.employeeId, hr.department, hr.title, hr.manager], ['saml+nac', 'E1001', '개발팀', '선임', 'E1002']);
+    const bad = await createHrResolver({ NAC_PRESET: 'nac-mc2', NAC_BASE_URL: base, NAC_API_KEY: 'secret-wrong-key' })({ nameID: 'x', employeeNumber: 'E1001' });
+    assert.strictEqual(bad.hrSource, 'saml');
+    assert.ok(warned.length && warned.every((w) => !w.includes('secret-wrong-key')), 'API key must not be logged');
+    const p2 = await (await fetch(`${base}/mc2/rest/users?page=2&pageSize=2&apiKey=dev-api-key`)).json();
+    assert.deepStrictEqual([p2.total, p2.result.map((u) => u.user_id)], [5, ['E1003', 'E1004']]);
+    assert.strictEqual((await fetch(`${base}/mc2/rest/users`)).status, 401);
+  } finally { console.warn = warn; nac.close(); }
+});
+
 test('repeated same-name attributes (one element per value) are merged into a list', () => {
   const { allAttributeValues, mergeRepeatedAttributes } = require('./saml-attrs');
   const xml = `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"><saml:AttributeStatement>

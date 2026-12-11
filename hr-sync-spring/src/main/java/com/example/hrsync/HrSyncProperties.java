@@ -29,8 +29,34 @@ public class HrSyncProperties {
         private String token = "";
         private String username = "";
         private String password = "";
+        /** API key sent as a query parameter (NACs whose REST API takes ?apiKey=...). Masked in logs/errors. */
+        private String apiKey = "";
+        private String apiKeyParam = "apiKey";
+        /**
+         * next = the response carries the next-page URL (hr-sync.rest.next; empty = one page)
+         * page = numbered pages: ?page=1&pageSize=100, ?page=2... until a page has fewer than page-size rows
+         */
+        private String paging = "next";
+        private String pageParam = "page";
+        private String pageSizeParam = "pageSize";
+        private int pageSize = 100;
+        private int firstPage = 1;
         private int timeoutMs = 15000;
         private int maxPages = 200;
+        public String getApiKey() { return apiKey; }
+        public void setApiKey(String v) { apiKey = v; }
+        public String getApiKeyParam() { return apiKeyParam; }
+        public void setApiKeyParam(String v) { apiKeyParam = v; }
+        public String getPaging() { return paging == null ? "next" : paging.trim().toLowerCase(); }
+        public void setPaging(String v) { paging = v; }
+        public String getPageParam() { return pageParam; }
+        public void setPageParam(String v) { pageParam = v; }
+        public String getPageSizeParam() { return pageSizeParam; }
+        public void setPageSizeParam(String v) { pageSizeParam = v; }
+        public int getPageSize() { return pageSize; }
+        public void setPageSize(int v) { pageSize = v; }
+        public int getFirstPage() { return firstPage; }
+        public void setFirstPage(int v) { firstPage = v; }
         public String getUrl() { return url; }
         public void setUrl(String v) { url = v; }
         public String getRoot() { return root; }

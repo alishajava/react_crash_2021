@@ -37,6 +37,26 @@ hr-sync:
     token: "********"               # 또는 username / password (Basic)
 ```
 
+### 방식 A-2: NAC REST API (`/mc2/rest` 형식)
+NAC 제품 중 REST API 가 `https://NAC:8443/mc2/rest/...` 에 있고, API Key 를 주소 끝 `?apiKey=` 로 받으며, 사용자 정보가
+`user_id`, `user_name`, `user_dept`, `user_position`, `user_email`, `user_status` 로 오는 형식입니다. 프로필 `nac-mc2` 에 미리 맞춰 두었습니다.
+```bash
+HR_SYNC_REST_URL=https://nac.corp.example:8443/mc2/rest/users HR_SYNC_REST_API_KEY=발급받은키 \
+java -jar hr-sync-spring-1.0.0.jar --spring.profiles.active=nac-mc2
+```
+- 페이지: `?page=1&pageSize=100`, `page=2` … 받은 건수가 100 보다 적으면 끝 (`paging: page`). 끝나지 않으면 `max-pages`(200)에서 실패.
+- API Key 는 환경변수로만 주세요. 로그·오류 메시지에 찍히지 않습니다 (주소에 직접 `?apiKey=` 를 쓰면 로그에 남으니 쓰지 마세요).
+- **실제 장비에서 먼저 1번 호출해 보고 맞출 것** (공개 명세에 없는 부분 — 가짜 서버는 아래처럼 가정):
+
+| 확인할 것 | 설정 | 가짜 서버의 가정 |
+|---|---|---|
+| 목록이 응답의 어디에 있는지 | `HR_SYNC_REST_ROOT` | `{"total":5,"result":[...]}` → `result` |
+| 사번이 어느 필드인지 | `HR_NAC_EMPLOYEE_ID_FIELD` | `user_id` |
+| 재직을 뜻하는 `user_status` 값 | `HR_SYNC_ACTIVE_VALUES` | `1` (0 = 퇴사) |
+| 상급자(관리자) 필드 | `HR_NAC_MANAGER_FIELD` | `user_custom01` (표준 필드 없음) |
+- API Key 는 **조회만 가능한 관리자 계정**으로 발급받으세요 (키가 계정 권한을 그대로 가짐).
+- NAC 인증서가 사설 인증서면 JRE 의 cacerts 에 등록하세요 (`keytool -importcert -alias nac -file nac.crt -keystore "%JAVA_HOME%\jre\lib\security\cacerts"`). 인증서 검사를 끄지 마세요.
+
 ### 방식 B: DB View
 ```yaml
 spring:
@@ -77,6 +97,11 @@ HR_TARGET_DB_URL="jdbc:h2:file:./hrdemo;MODE=Oracle;INIT=RUNSCRIPT FROM 'sql/dem
 HR_SYNC_REST_URL=http://127.0.0.1:9060/api/users HR_SYNC_REST_TOKEN=dev-token \
 java -jar target/hr-sync-spring-1.0.0.jar
 
+# NAC REST (/mc2/rest 형식): 같은 가짜 서버, API Key 방식 + 번호 페이지 (E1003 은 user_status 0 → 퇴사 처리)
+HR_TARGET_DB_URL="jdbc:h2:file:./hrdemo;MODE=Oracle;INIT=RUNSCRIPT FROM 'sql/demo-h2-target.sql'" \
+HR_SYNC_REST_API_KEY=dev-api-key HR_SYNC_REST_PAGE_SIZE=2 \
+java -jar target/hr-sync-spring-1.0.0.jar --spring.profiles.active=nac-mc2
+
 # VIEW: 가짜 인사 DB(H2, View HRADM.HR_EMP_V)
 HR_TARGET_DB_URL="jdbc:h2:file:./hrdemo;MODE=Oracle;INIT=RUNSCRIPT FROM 'sql/demo-h2-target.sql'" \
 HR_SYNC_SOURCE=view HR_SYNC_VIEW=HRADM.HR_EMP_V HR_SYNC_VIEW_DB_USER=sa \
@@ -91,5 +116,5 @@ java -jar target/hr-sync-spring-1.0.0.jar --hr-sync.active-values=W \
 테스트: `mvn test` — H2(Oracle 모드) + 실제 로컬 HTTP 서버로 REST/View 각각의 추가·변경·퇴사 처리, 빈 응답·권한 오류·500·형식 오류 시 무변경, 위험한 View 이름 거부, 중간 오류 롤백을 확인합니다.
 
 ## 확인된 것 / 아닌 것
-- 확인: Spring Boot 2.5.3 에서 `mvn test` 5개 통과, jar 로 REST(가짜 인사 API)·View(H2) 실제 실행, 잘못된 토큰 시 종료 코드 1
-- 미확인: 실제 Oracle/MSSQL 등 운영 DB 와 실제 인사 API/View (드라이버·방화벽·계정은 현장에서 확인)
+- 확인: Spring Boot 2.5.3 에서 `mvn test` 8개 통과, jar 로 REST(가짜 인사 API)·NAC REST(`/mc2/rest` 형식 가짜 서버, 3페이지)·View(H2) 실제 실행, 잘못된 토큰/키 시 종료 코드 1 (키는 로그에 안 남음)
+- 미확인: 실제 Oracle/MSSQL 등 운영 DB 와 실제 인사 API/View, **실제 NAC 장비** (목록 응답 형식·상태 값·사번 필드, 드라이버·방화벽·계정은 현장에서 확인)
